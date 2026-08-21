@@ -136,7 +136,7 @@
           actual: num(actual.actual),
           status: actual.status || item.status || "Offen",
           note: item.note || "",
-          excludeFromPlan: !item.date,
+          includeInPlan: false,
         });
       }
       delete month.actuals.income[item.id];
@@ -440,14 +440,17 @@
       .filter(Boolean);
     income.push(...month.manualIncome.map((item) => {
       const isCash = item.type === "Bargeld";
+      const isTransfer = item.type === "Umbuchung" || Boolean(item.excludeFromActual);
+      const includeInPlan = !isCash && !isTransfer && item.includeInPlan === true;
       return {
         ...item,
         kind: "manualIncome",
         plan: num(item.amount) ?? 0,
         actual: num(item.actual),
         paymentDate: item.paymentDate || (item.status === "Erhalten" ? item.date || "" : ""),
-        excludeFromPlan: isCash || Boolean(item.excludeFromPlan && !item.date),
-        excludeFromActual: isCash,
+        includeInPlan,
+        excludeFromPlan: !includeInPlan,
+        excludeFromActual: isCash || isTransfer,
       };
     }));
 
@@ -473,6 +476,8 @@
       ...other.map((item) => item.actual),
     ];
     const hasActual = actualValues.some((value) => value !== null && value !== undefined);
+    const recurringIncomePlan = sum(income.filter((item) => item.kind !== "manualIncome").map((item) => item.plan));
+    const oneOffIncomePlan = sum(income.filter((item) => item.kind === "manualIncome" && !item.excludeFromPlan).map((item) => item.plan));
     const incomePlan = sum(income.filter((item) => !item.excludeFromPlan).map((item) => item.plan));
     const fixedPlan = sum(fixed.map((item) => item.plan));
     const fixedReservePlan = sum(data.fixedCosts.map((item) => item.monthlyReserve));
@@ -492,6 +497,8 @@
       other,
       summary: {
         incomePlan,
+        recurringIncomePlan,
+        oneOffIncomePlan,
         fixedPlan,
         fixedReservePlan,
         loanPlan,
@@ -499,6 +506,9 @@
         expensePlan,
         balancePlan: incomePlan - expensePlan,
         incomeActual,
+        fixedActual,
+        loanActual,
+        otherActual,
         expenseActual,
         balanceActual: hasActual ? incomeActual - expenseActual : null,
         hasActual,
@@ -601,12 +611,19 @@
     toastTimer = setTimeout(() => toast?.remove(), 3200);
   }
 
-  function kpi(label, value, note, state = "") {
-    return `<article class="kpi-card ${state}">
-      <div class="kpi-label">${escapeHtml(label)}</div>
+  function kpi(label, value, note, state = "", details = "") {
+    const content = `<div class="kpi-label">${escapeHtml(label)}</div>
       <div class="kpi-value">${escapeHtml(value)}</div>
-      <div class="kpi-note">${escapeHtml(note)}</div>
-    </article>`;
+      <div class="kpi-note">${escapeHtml(note)}</div>`;
+    if (!details) return `<article class="kpi-card ${state}">${content}</article>`;
+    return `<details class="kpi-card kpi-card-details ${state}">
+      <summary>${content}<span class="kpi-toggle" aria-hidden="true">+</span></summary>
+      <div class="kpi-breakdown">${details}</div>
+    </details>`;
+  }
+
+  function kpiBreakdown(rows, hint = "") {
+    return `${rows.map(([label, value, kind = ""]) => `<div class="kpi-breakdown-row ${kind}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("")}${hint ? `<p class="kpi-breakdown-hint">${escapeHtml(hint)}</p>` : ""}`;
   }
 
   function statusSelect(value, attrs, kind = "expense", allowDelete = false) {
@@ -692,7 +709,7 @@
     const series = [
       { key: "incomePlan", color: "#3a8d64", label: "Einnahmen" },
       { key: "expensePlan", color: "#2f75b5", label: "Ausgaben" },
-      { key: "balancePlan", color: "#ed7d31", label: "Restbudget" },
+      { key: "balancePlan", color: "#ed7d31", label: "Planüberschuss" },
     ];
     const allValues = series.flatMap((item) => rows.map((row) => row[item.key]));
     const maxValue = Math.max(1, ...allValues) * 1.08;
@@ -752,7 +769,7 @@
     <section class="kpi-grid">
       ${kpi("Einnahmen · Plan", money(annual.incomePlan), "inklusive Quartalsbonus", "is-positive")}
       ${kpi("Ausgaben · Plan", money(annual.expensePlan), `${money(annual.fixedPlan)} Fixkosten`)}
-      ${kpi("Restbudget · Plan", money(annual.balancePlan), `${money(annual.balancePlan / 12)} im Monatsmittel`, annual.balancePlan >= 0 ? "is-positive" : "is-alert")}
+      ${kpi("Planüberschuss", money(annual.balancePlan), `${money(annual.balancePlan / 12)} im Monatsmittel`, annual.balancePlan >= 0 ? "is-positive" : "is-alert")}
       ${kpi("Basis-Spielraum", money(baseFree), "Monat ohne Bonus und Sonderposten", baseFree >= 0 ? "is-positive" : "is-alert")}
     </section>
     <section class="dashboard-grid">
@@ -763,7 +780,7 @@
       <aside class="panel">
         <div class="panel-header"><div><h2 class="panel-title">Wichtige Hinweise</h2><p class="panel-copy">Was im aktuellen Plan besonders auffällt.</p></div></div>
         <div class="insight-list">
-          <div class="insight"><strong>${MONTHS[tightestIndex]} ist am knappsten</strong><span>${money(annual.months[tightestIndex].balancePlan)} Restbudget im Plan.</span></div>
+          <div class="insight"><strong>${MONTHS[tightestIndex]} ist am knappsten</strong><span>${money(annual.months[tightestIndex].balancePlan)} Planüberschuss.</span></div>
           <div class="insight"><strong>${money(annual.loanPlan)} Kreditraten</strong><span>Über das gesamte Planjahr gerechnet.</span></div>
           <div class="insight"><strong>${undated} Monatspositionen ohne Datum</strong><span>Sie werden erst nach einer Datumszuordnung in den Summen berücksichtigt.</span></div>
           ${undated ? '<div class="notice is-warning">Prüfe die undatierten Einmalposten in den Monatsansichten.</div>' : '<div class="notice">Alle Einmalposten haben ein Datum.</div>'}
@@ -772,7 +789,7 @@
     </section>
     <section class="panel">
       <div class="panel-header"><div><h2 class="panel-title">Monatsübersicht</h2><p class="panel-copy">Klicke auf einen Monat, um Ist-Werte, Status und Notizen zu pflegen.</p></div></div>
-      <div class="table-scroll"><table class="data-table"><thead><tr><th>Monat</th><th>Einnahmen Plan</th><th>Ausgaben Plan</th><th>Rest Plan</th><th>Einnahmen Ist</th><th>Ausgaben Ist</th><th>Rest Ist</th></tr></thead><tbody>${tableRows}</tbody><tfoot><tr class="total-row"><td>Gesamt</td><td class="number-cell">${money(annual.incomePlan)}</td><td class="number-cell">${money(annual.expensePlan)}</td><td class="number-cell">${money(annual.balancePlan)}</td><td class="number-cell">${money(annual.incomeActual)}</td><td class="number-cell">${money(annual.expenseActual)}</td><td class="number-cell">${annual.incomeActual === null ? "–" : money(annual.incomeActual - annual.expenseActual)}</td></tr></tfoot></table></div>
+      <div class="table-scroll"><table class="data-table"><thead><tr><th>Monat</th><th>Einnahmen Plan</th><th>Ausgaben Plan</th><th>Planüberschuss</th><th>Einnahmen Ist</th><th>Ausgaben Ist</th><th>Monatsergebnis</th></tr></thead><tbody>${tableRows}</tbody><tfoot><tr class="total-row"><td>Gesamt</td><td class="number-cell">${money(annual.incomePlan)}</td><td class="number-cell">${money(annual.expensePlan)}</td><td class="number-cell">${money(annual.balancePlan)}</td><td class="number-cell">${money(annual.incomeActual)}</td><td class="number-cell">${money(annual.expenseActual)}</td><td class="number-cell">${annual.incomeActual === null ? "–" : money(annual.incomeActual - annual.expenseActual)}</td></tr></tfoot></table></div>
     </section>`;
   }
 
@@ -784,15 +801,18 @@
         ? `data-manual-kind="manualIncome" data-manual-id="${escapeHtml(item.id)}"`
         : `data-month-section="income" data-month-id="${escapeHtml(item.id)}"`;
       const isCash = manual && item.type === "Bargeld";
+      const isTransfer = manual && item.type === "Umbuchung";
       const rowState = isCash
         ? ' class="is-cash-income" title="Bargeld – wird nicht in den Summen berücksichtigt"'
-        : item.excludeFromPlan ? ' class="is-excluded" title="Ohne Datum: noch nicht in Summen enthalten"' : "";
+        : isTransfer
+          ? ' class="is-transfer-income" title="Interne Umbuchung – wird nicht in den Summen berücksichtigt"'
+          : item.excludeFromPlan ? ' class="is-excluded" title="Einmalige Einnahme – nur im Ist berücksichtigt"' : "";
       return `<tr${rowState}>
-        <td data-label="Typ">${manual ? `<select class="cell-select${isCash ? " is-cash" : ""}" ${attrs} data-field="type"><option value="Einmalig"${item.type !== "Bargeld" ? " selected" : ""}>Einmalig</option><option value="Bargeld"${isCash ? " selected" : ""}>Bargeld</option></select>` : escapeHtml(item.type || "Regelmäßig")}</td>
+        <td data-label="Typ">${manual ? `<select class="cell-select${isCash ? " is-cash" : ""}" ${attrs} data-field="type"><option value="Einmalig"${!isCash && !isTransfer ? " selected" : ""}>Einmalig</option><option value="Bargeld"${isCash ? " selected" : ""}>Bargeld</option><option value="Umbuchung"${isTransfer ? " selected" : ""}>Umbuchung</option></select>` : escapeHtml(item.type || "Regelmäßig")}</td>
         <td data-label="Beschreibung">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.name)}" ${attrs} data-field="name" />` : escapeHtml(item.name)}</td>
         <td data-label="Konto">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.account || "")}" ${attrs} data-field="account" />` : `<span class="muted-cell">${escapeHtml(item.account || "")}</span>`}</td>
         <td data-label="Eingang"><span class="muted-cell">${manual ? "–" : escapeHtml(item.date || "")}</span></td>
-        <td class="number-cell" data-label="Plan">${manual ? `<input class="cell-input is-plan" type="number" step="0.01" value="${item.plan}" ${attrs} data-field="amount" data-type="number" />` : money(item.plan)}</td>
+        <td class="number-cell" data-label="Plan">${manual ? `<div class="manual-income-plan"><input class="cell-input is-plan" type="number" step="0.01" value="${item.plan}" ${attrs} data-field="amount" data-type="number" /><label class="plan-toggle"><input type="checkbox" ${attrs} data-field="includeInPlan" data-type="boolean"${item.includeInPlan ? " checked" : ""}${isCash || isTransfer ? " disabled" : ""} /><span>Im Plan</span></label></div>` : money(item.plan)}</td>
         <td data-label="Ist">${manual ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : `<span class="number-cell">${item.paymentDate ? money(item.actual) : "–"}</span>`}</td>
         <td data-label="Zahlung">${manual ? `<div class="manual-income-payment ${item.paymentDate ? "is-paid" : "is-open"}">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "income", true)}${item.paymentDate ? `<span class="manual-income-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>` : `<div class="loan-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"><strong>${item.paymentDate ? "Erhalten" : "Noch offen"}</strong>${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>`}</td>
       </tr>`;
@@ -873,7 +893,7 @@
     </div>`;
     const tiles = {
       income: `<article class="panel month-table-panel month-tile" data-month-tile="income">
-        ${tileHeader("income", "Einnahmen", "Regelmäßige Einnahmen automatisch per N26, freie Einnahmen und Bargeld weiterhin manuell.", '<div class="button-row"><button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button><button class="button button-soft" data-action="add-manual-income">+ Einnahme</button><button class="button button-cash" data-action="add-cash-income">+ Bargeld</button></div>', false)}
+        ${tileHeader("income", "Einnahmen", "Regelmäßige Einnahmen bilden den Plan. Einmalige Einnahmen zählen standardmäßig nur im Ist.", '<div class="button-row"><button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button><button class="button button-soft" data-action="add-manual-income">+ Einnahme</button><button class="button button-cash" data-action="add-cash-income">+ Bargeld</button></div>', false)}
         <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Typ</th><th>Beschreibung</th><th>Konto</th><th>Eingang</th><th>Plan</th><th>Ist</th><th>Zahlung</th></tr></thead><tbody>${incomeRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.incomePlan)}</td><td class="number-cell" data-label="Ist">${summary.hasActual ? money(summary.incomeActual) : "–"}</td><td></td></tr></tfoot></table></div>
       </article>`,
       fixed: `<article class="panel month-table-panel month-tile" data-month-tile="fixed">
@@ -913,11 +933,30 @@
       actions,
     )}
     <section class="kpi-grid kpi-grid-five">
-      ${kpi("Einnahmen · Plan", money(summary.incomePlan), summary.hasActual ? `Ist ${money(summary.incomeActual)}` : "Ist noch offen", "is-positive")}
-      ${kpi("Ausgaben · Plan", money(summary.expensePlan), `${money(summary.fixedPlan)} Fixkosten`)}
-      ${kpi("Restbudget · Plan", money(summary.balancePlan), `${money(summary.otherPlan)} Sonderausgaben`, summary.balancePlan >= 0 ? "is-positive" : "is-alert")}
-      ${kpi("Restbudget · Ist", n26Balance === null ? "Nicht verfügbar" : money(n26Balance), n26AccountLabel, n26Balance === null ? "" : n26Balance >= 0 ? "is-positive" : "is-alert")}
-      ${kpi("Monatssaldo · Ist", summary.balanceActual === null ? "Noch nicht verfügbar" : money(summary.balanceActual), "Ist-Einnahmen minus Ist-Ausgaben", summary.balanceActual === null ? "" : summary.balanceActual >= 0 ? "is-positive" : "is-alert")}
+      ${kpi("Einnahmen · Plan", money(summary.incomePlan), "Regelmäßig + ausdrücklich eingeplante Einmalbeträge", "is-positive", kpiBreakdown([
+        ["Regelmäßige Einnahmen", money(summary.recurringIncomePlan), "is-plus"],
+        ["Eingeplante Einmalbeträge", money(summary.oneOffIncomePlan), "is-plus"],
+      ], "Bargeld und Umbuchungen bleiben ausgeschlossen."))}
+      ${kpi("Ausgaben · Plan", money(summary.expensePlan), "Fixkosten + Kreditraten + Sonderausgaben", "", kpiBreakdown([
+        ["Fixkosten", money(summary.fixedPlan), "is-minus"],
+        ["Kreditraten", money(summary.loanPlan), "is-minus"],
+        ["Sonderausgaben", money(summary.otherPlan), "is-minus"],
+      ]))}
+      ${kpi("Planüberschuss", money(summary.balancePlan), "Geplante Einnahmen minus geplante Ausgaben", summary.balancePlan >= 0 ? "is-positive" : "is-alert", kpiBreakdown([
+        ["Einnahmen · Plan", money(summary.incomePlan), "is-plus"],
+        ["Ausgaben · Plan", `− ${money(summary.expensePlan)}`, "is-minus"],
+        ["Planüberschuss", money(summary.balancePlan), "is-total"],
+      ], "Dieser Wert ist kein Kontostand."))}
+      ${kpi("N26-Kontostand", n26Balance === null ? "Nicht verfügbar" : money(n26Balance), n26AccountLabel, n26Balance === null ? "" : n26Balance >= 0 ? "is-positive" : "is-alert", kpiBreakdown([
+        ["Berücksichtigte Konten", String(n26Budget?.accountCount || 0)],
+        ["Letzter Bankabgleich", n26Budget?.lastSyncAt ? bankingDate(n26Budget.lastSyncAt) : "Noch nicht verfügbar"],
+      ], "Aktueller Saldo; unabhängig vom Monatsplan."))}
+      ${kpi("Monatsergebnis", summary.balanceActual === null ? "Noch nicht verfügbar" : money(summary.balanceActual), "Erhaltene Einnahmen minus bezahlte Ausgaben", summary.balanceActual === null ? "" : summary.balanceActual >= 0 ? "is-positive" : "is-alert", kpiBreakdown([
+        ["Einnahmen · Ist", money(summary.incomeActual), "is-plus"],
+        ["Fixkosten · Ist", `− ${money(summary.fixedActual)}`, "is-minus"],
+        ["Kreditraten · Ist", `− ${money(summary.loanActual)}`, "is-minus"],
+        ["Sonderausgaben · Ist", `− ${money(summary.otherActual)}`, "is-minus"],
+      ], "Der Anfangskontostand des Monats ist nicht enthalten."))}
     </section>
     <section class="month-grid-layout">${tileMarkup}</section>`;
   }
@@ -1379,7 +1418,9 @@
     const collection = target.dataset.manualKind;
     const item = month[collection]?.find((entry) => entry.id === target.dataset.manualId);
     if (!item) return;
-    item[target.dataset.field] = target.dataset.type === "number" ? num(target.value) : target.value;
+    item[target.dataset.field] = target.dataset.type === "number"
+      ? num(target.value)
+      : target.dataset.type === "boolean" ? target.checked : target.value;
     if (target.dataset.field === "status" && isCompletedStatus(target.value) && item.actual == null) {
       item.actual = num(item.amount) ?? 0;
     }
@@ -1387,13 +1428,11 @@
       if (target.value === "Erhalten") {
         item.paymentDate ||= defaultReceiptDate();
         item.date ||= item.paymentDate;
-        delete item.excludeFromPlan;
       } else {
         item.paymentDate = "";
       }
     }
     if (target.dataset.field === "date" && target.value) {
-      delete item.excludeFromPlan;
       const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(target.value);
       const targetIndex = match ? Number(match[2]) - 1 : -1;
       if (moveBetweenMonths && Number(match?.[1]) === Number(data.settings.planYear) && targetIndex >= 0 && targetIndex <= 11 && targetIndex !== ui.month) {
@@ -1431,7 +1470,6 @@
           if (field === "status" && value === "Erhalten") {
             stored.paymentDate ||= defaultReceiptDate();
             stored.date ||= stored.paymentDate;
-            delete stored.excludeFromPlan;
           } else if (field === "status" && value === "Offen") {
             stored.paymentDate = "";
           }
@@ -1762,10 +1800,10 @@
       renderShell();
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else if (action === "add-manual-income") {
-      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-income"), type: "Einmalig", name: "Neue Einnahme", account: "Privatkonto", date: defaultReceiptDate(), paymentDate: "", amount: 0, actual: null, status: "Offen" });
+      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-income"), type: "Einmalig", name: "Neue Einnahme", account: "Privatkonto", date: defaultReceiptDate(), paymentDate: "", amount: 0, actual: null, status: "Offen", includeInPlan: false });
       queueSave(); renderShell();
     } else if (action === "add-cash-income") {
-      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-cash"), type: "Bargeld", name: "Bargeld", account: "Bargeld", date: defaultReceiptDate(), paymentDate: "", amount: 0, actual: null, status: "Offen" });
+      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-cash"), type: "Bargeld", name: "Bargeld", account: "Bargeld", date: defaultReceiptDate(), paymentDate: "", amount: 0, actual: null, status: "Offen", includeInPlan: false });
       queueSave(); renderShell();
     } else if (action === "add-manual-expense") {
       ensureMonth(ui.month).manualExpenses.push({ id: makeId("month-expense"), date: defaultReceiptDate(), name: "Neue Ausgabe", category: "Sonstiges", amount: 0, actual: null, status: "Offen" });

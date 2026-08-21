@@ -7,7 +7,14 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
-- Platzhalter für kommende Änderungen.
+- Aufklappbare KPI-Aufschlüsselungen für Einnahmen, Ausgaben, Planüberschuss, N26-Kontostand und Monatsergebnis.
+- Option „Im Plan“ für einzelne einmalige Einnahmen.
+
+### Geändert
+
+- Die Monatsansicht unterscheidet verständlich zwischen Planüberschuss, tatsächlichem Monatsergebnis und aktuellem N26-Kontostand.
+- Einmalige Einnahmen zählen standardmäßig nur im Ist; Bargeld und interne Umbuchungen bleiben aus den Summen ausgeschlossen.
+- Bereits importierte interne N26-Umbuchungen werden beim Abgleich rückwirkend entfernt.
 
 ## [1.0.0] - 2026-08-21
 
@@ -25,4 +32,3 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 [Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/fab242/haushaltsplan-dashboard/releases/tag/v1.0.0
-

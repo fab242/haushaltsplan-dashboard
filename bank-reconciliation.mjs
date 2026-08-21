@@ -424,24 +424,25 @@ function internalN26TransferIds(transactions) {
 
 export function importUnmatchedN26Income(source, transactions, importedAt = new Date().toISOString()) {
   const data = structuredClone(source);
+  const internalTransferTransactionIds = internalN26TransferIds(transactions);
   let removedInternalIncome = 0;
   for (const month of Object.values(data.months || {})) {
     month.manualIncome = (month.manualIncome || []).filter((entry) => {
       const importedByN26 = String(entry.bankingProvider || "").toUpperCase() === "N26"
         && Boolean(entry.bankingTransactionId);
-      const remove = importedByN26 && hasInternalN26TransferText(entry);
+      const remove = importedByN26 && (hasInternalN26TransferText(entry)
+        || internalTransferTransactionIds.has(String(entry.bankingTransactionId || "")));
       if (remove) removedInternalIncome += 1;
       return !remove;
     });
   }
   const usedTransactionIds = existingUsedTransactionIds(data);
-  const internalTransferIds = internalN26TransferIds(transactions);
   const matches = [];
   for (const transaction of bookedN26Transactions(transactions)) {
     const externalId = String(transaction.external_id || "");
     const date = transactionDate(transaction);
     if (Number(transaction.amount) <= 0 || !externalId || usedTransactionIds.has(externalId)
-      || internalTransferIds.has(externalId)) continue;
+      || internalTransferTransactionIds.has(externalId)) continue;
     const monthKey = date.slice(0, 7);
     if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(monthKey)) continue;
     const month = ensureMonth(data, monthKey);

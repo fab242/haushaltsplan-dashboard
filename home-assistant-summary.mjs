@@ -64,11 +64,14 @@ export function createHomeAssistantSummary(data, { year, month, invoices = [], g
   }).filter(Boolean);
   for (const item of stored.manualIncome || []) {
     const isCash = item.type === "Bargeld";
+    const isTransfer = item.type === "Umbuchung" || Boolean(item.excludeFromActual);
+    const includeInPlan = !isCash && !isTransfer && item.includeInPlan === true;
     income.push({
       id: item.id, name: item.name, type: item.type || "Einmalig",
       plan: asNumber(item.amount) ?? 0, actual: asNumber(item.actual), status: item.status || "Offen",
-      excludeFromPlan: isCash || Boolean(item.excludeFromPlan && !item.date),
-      excludeFromActual: isCash,
+      includeInPlan,
+      excludeFromPlan: !includeInPlan,
+      excludeFromActual: isCash || isTransfer,
     });
   }
 
@@ -92,6 +95,8 @@ export function createHomeAssistantSummary(data, { year, month, invoices = [], g
 
   const actualValues = [...income.filter((item) => !item.excludeFromActual), ...fixed, ...loans, ...other].map((item) => item.actual);
   const hasActual = actualValues.some((value) => value !== null);
+  const recurringIncomePlan = sum(income.filter((item) => item.type !== "Einmalig" && item.type !== "Bargeld" && item.type !== "Umbuchung").map((item) => item.plan));
+  const oneOffIncomePlan = sum(income.filter((item) => item.type === "Einmalig" && !item.excludeFromPlan).map((item) => item.plan));
   const incomePlan = sum(income.filter((item) => !item.excludeFromPlan).map((item) => item.plan));
   const fixedPlan = sum(fixed.map((item) => item.plan));
   const fixedReservePlan = sum((data.fixedCosts || []).map((item) => item.monthlyReserve));
@@ -115,7 +120,7 @@ export function createHomeAssistantSummary(data, { year, month, invoices = [], g
     currency: data.settings?.currency || "EUR",
     period: { year: selectedYear, month: selectedMonth, key, label: `${MONTH_NAMES[monthIndex]} ${selectedYear}` },
     kpis: {
-      incomePlan, incomeActual: hasActual ? incomeActual : null,
+      incomePlan, recurringIncomePlan, oneOffIncomePlan, incomeActual: hasActual ? incomeActual : null,
       fixedPlan, fixedReservePlan, loanPlan, otherPlan, expensePlan,
       expenseActual: hasActual ? expenseActual : null,
       balancePlan: incomePlan - expensePlan,
