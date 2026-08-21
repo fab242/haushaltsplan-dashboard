@@ -53,4 +53,9 @@ test("einmalige Einnahmen zählen standardmäßig nur im Ist", async () => {
   assert.equal(summary.kpis.oneOffIncomePlan, 50);
   assert.equal(summary.kpis.incomePlan, 3050);
   assert.equal(summary.kpis.incomeActual, 3250);
+  assert.equal(summary.kpis.recurringIncomeActual, 3000);
+  assert.equal(summary.kpis.oneOffIncomeActual, 250);
+  assert.equal(summary.kpis.fixedActual, 0);
+  assert.equal(summary.kpis.loanActual, 0);
+  assert.equal(summary.kpis.otherActual, 0);
 });
