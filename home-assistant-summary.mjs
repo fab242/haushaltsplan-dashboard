@@ -103,8 +103,13 @@ export function createHomeAssistantSummary(data, { year, month, invoices = [], g
   const loanPlan = sum(loans.map((item) => item.plan));
   const otherPlan = sum(other.filter((item) => !item.excludeFromPlan).map((item) => item.plan));
   const expensePlan = fixedPlan + loanPlan + otherPlan;
+  const recurringIncomeActual = sum(income.filter((item) => item.type !== "Einmalig" && item.type !== "Bargeld" && item.type !== "Umbuchung").map((item) => item.actual));
+  const oneOffIncomeActual = sum(income.filter((item) => item.type === "Einmalig" && !item.excludeFromActual).map((item) => item.actual));
   const incomeActual = sum(income.filter((item) => !item.excludeFromActual).map((item) => item.actual));
-  const expenseActual = sum([...fixed, ...loans, ...other].map((item) => item.actual));
+  const fixedActual = sum(fixed.map((item) => item.actual));
+  const loanActual = sum(loans.map((item) => item.actual));
+  const otherActual = sum(other.map((item) => item.actual));
+  const expenseActual = fixedActual + loanActual + otherActual;
 
   const grouped = new Map();
   for (const item of [...fixed, ...other]) {
@@ -120,8 +125,14 @@ export function createHomeAssistantSummary(data, { year, month, invoices = [], g
     currency: data.settings?.currency || "EUR",
     period: { year: selectedYear, month: selectedMonth, key, label: `${MONTH_NAMES[monthIndex]} ${selectedYear}` },
     kpis: {
-      incomePlan, recurringIncomePlan, oneOffIncomePlan, incomeActual: hasActual ? incomeActual : null,
+      incomePlan, recurringIncomePlan, oneOffIncomePlan,
+      incomeActual: hasActual ? incomeActual : null,
+      recurringIncomeActual: hasActual ? recurringIncomeActual : null,
+      oneOffIncomeActual: hasActual ? oneOffIncomeActual : null,
       fixedPlan, fixedReservePlan, loanPlan, otherPlan, expensePlan,
+      fixedActual: hasActual ? fixedActual : null,
+      loanActual: hasActual ? loanActual : null,
+      otherActual: hasActual ? otherActual : null,
       expenseActual: hasActual ? expenseActual : null,
       balancePlan: incomePlan - expensePlan,
       balanceActual: hasActual ? incomeActual - expenseActual : null,

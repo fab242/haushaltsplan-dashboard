@@ -5,6 +5,10 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Geändert
+
+- Die Monatsübersicht ist nun in die drei leicht verständlichen Bereiche „Plan“, „Tatsächlich“ und „Bank“ gegliedert. Einmaleinnahmen und alle Ausgabenarten werden direkt aufgeschlüsselt.
+
 ## [1.1.0] - 2026-08-22
 
 ### Hinzugefügt

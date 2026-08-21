@@ -531,87 +531,125 @@ textarea:focus-visible {
   font-size: 11px;
 }
 
-.kpi-card-details {
-  padding: 0;
-}
-
-.kpi-card-details summary {
-  position: relative;
-  z-index: 2;
-  min-height: 140px;
-  padding: 20px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.kpi-card-details summary::-webkit-details-marker {
-  display: none;
-}
-
-.kpi-toggle {
-  position: absolute;
-  top: 16px;
-  right: 16px;
+.budget-summary-grid {
   display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.72);
-  color: var(--muted);
-  font-size: 18px;
-  line-height: 1;
-  transition: transform 160ms ease;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
 }
 
-.kpi-card-details[open] .kpi-toggle {
-  transform: rotate(45deg);
+.budget-summary-card {
+  overflow: hidden;
+  border: 1px solid rgba(215, 225, 232, 0.95);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 30px rgba(18, 58, 84, 0.055);
 }
 
-.kpi-breakdown {
-  position: relative;
-  z-index: 2;
-  margin: 0 16px 16px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+.budget-summary-card.is-positive {
+  border-top: 4px solid #43a67c;
 }
 
-.kpi-breakdown-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 5px 2px;
-  color: var(--muted);
-  font-size: 11px;
+.budget-summary-card.is-alert {
+  border-top: 4px solid #d56a63;
 }
 
-.kpi-breakdown-row strong {
+.budget-summary-header {
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.budget-summary-header > span {
+  color: var(--teal);
+  font-size: 0.66rem;
+  font-weight: 850;
+  letter-spacing: 0.13em;
+}
+
+.budget-summary-header h2 {
+  margin: 5px 0 4px;
   color: var(--navy);
+  font-size: 1.06rem;
+}
+
+.budget-summary-header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.73rem;
+  line-height: 1.45;
+}
+
+.budget-summary-rows {
+  padding: 8px 20px;
+}
+
+.budget-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.budget-summary-row:last-child {
+  border-bottom: 0;
+}
+
+.budget-summary-row div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.budget-summary-row strong {
+  color: var(--navy);
+  font-size: 0.79rem;
+}
+
+.budget-summary-row span {
+  color: var(--muted);
+  font-size: 0.65rem;
+  line-height: 1.35;
+}
+
+.budget-summary-row b {
+  flex: 0 0 auto;
+  color: var(--navy);
+  font-size: 0.93rem;
   text-align: right;
 }
 
-.kpi-breakdown-row.is-plus strong {
-  color: #256846;
+.budget-summary-total {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 20px 18px;
+  background: rgba(232, 240, 245, 0.72);
 }
 
-.kpi-breakdown-row.is-minus strong {
-  color: #a34a46;
+.budget-summary-total div {
+  display: grid;
+  gap: 3px;
 }
 
-.kpi-breakdown-row.is-total {
-  margin-top: 4px;
-  padding-top: 9px;
-  border-top: 1px dashed var(--line);
-  font-weight: 800;
+.budget-summary-total span {
+  color: var(--navy);
+  font-size: 0.82rem;
+  font-weight: 850;
 }
 
-.kpi-breakdown-hint {
-  margin: 8px 2px 0;
+.budget-summary-total small {
   color: var(--muted);
-  font-size: 10px;
-  line-height: 1.4;
+  font-size: 0.64rem;
+}
+
+.budget-summary-total > strong {
+  color: var(--navy);
+  font-size: clamp(1.35rem, 2vw, 1.8rem);
+  letter-spacing: -0.035em;
+  text-align: right;
 }
 
 .dashboard-grid,
@@ -1613,6 +1651,14 @@ textarea:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .budget-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .budget-summary-card:last-child {
+    grid-column: 1 / -1;
+  }
+
   .dashboard-grid {
     grid-template-columns: 1fr;
   }
@@ -1678,6 +1724,31 @@ textarea:focus-visible {
 
   .kpi-grid {
     grid-template-columns: 1fr;
+  }
+
+  .budget-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .budget-summary-card:last-child {
+    grid-column: auto;
+  }
+
+  .budget-summary-header,
+  .budget-summary-rows,
+  .budget-summary-total {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .budget-summary-row,
+  .budget-summary-total {
+    align-items: flex-start;
+  }
+
+  .budget-summary-row b,
+  .budget-summary-total > strong {
+    max-width: 48%;
   }
 
   .kpi-card {
