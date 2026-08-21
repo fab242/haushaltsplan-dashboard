@@ -455,6 +455,15 @@ textarea:focus-visible {
   color: #17643b;
 }
 
+.data-table tr.is-transfer-income td {
+  background: rgba(230, 235, 239, 0.72);
+  color: var(--muted);
+}
+
+.data-table tr.is-transfer-income td:first-child {
+  box-shadow: inset 4px 0 0 #8c9aa4;
+}
+
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -520,6 +529,89 @@ textarea:focus-visible {
   margin-top: 7px;
   color: var(--muted);
   font-size: 11px;
+}
+
+.kpi-card-details {
+  padding: 0;
+}
+
+.kpi-card-details summary {
+  position: relative;
+  z-index: 2;
+  min-height: 140px;
+  padding: 20px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.kpi-card-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.kpi-toggle {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  transition: transform 160ms ease;
+}
+
+.kpi-card-details[open] .kpi-toggle {
+  transform: rotate(45deg);
+}
+
+.kpi-breakdown {
+  position: relative;
+  z-index: 2;
+  margin: 0 16px 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.kpi-breakdown-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.kpi-breakdown-row strong {
+  color: var(--navy);
+  text-align: right;
+}
+
+.kpi-breakdown-row.is-plus strong {
+  color: #256846;
+}
+
+.kpi-breakdown-row.is-minus strong {
+  color: #a34a46;
+}
+
+.kpi-breakdown-row.is-total {
+  margin-top: 4px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--line);
+  font-weight: 800;
+}
+
+.kpi-breakdown-hint {
+  margin: 8px 2px 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
 }
 
 .dashboard-grid,
@@ -2150,6 +2242,34 @@ body {
   font-weight: 800;
   line-height: 1;
   text-align: center;
+}
+
+.manual-income-plan {
+  display: grid;
+  min-width: 104px;
+  gap: 5px;
+}
+
+.plan-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.plan-toggle input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #2c8f70;
+}
+
+.plan-toggle input:disabled + span {
+  opacity: 0.55;
 }
 
 .fixed-payment-status {

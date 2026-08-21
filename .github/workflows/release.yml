@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*.*.*"
+  create:
 
 permissions:
   contents: write
@@ -11,10 +12,22 @@ permissions:
 
 jobs:
   release:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'create' && github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release-v'))
     runs-on: ubuntu-latest
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
+      - name: Release-Version bestimmen
+        id: release
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "create" ]]; then
+            echo "tag=${GITHUB_REF_NAME#release-}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          fi
       - name: Node.js einrichten
         uses: actions/setup-node@v4
         with:
@@ -38,8 +51,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},value=${{ steps.release.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.release.outputs.tag }}
             type=raw,value=latest
       - name: Docker-Image veröffentlichen
         uses: docker/build-push-action@v6
@@ -55,4 +68,9 @@ jobs:
       - name: GitHub Release erstellen
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" release/Haushaltsplan_Dashboard_Unraid.zip --generate-notes --title "$GITHUB_REF_NAME"
+        run: >-
+          gh release create "${{ steps.release.outputs.tag }}"
+          release/Haushaltsplan_Dashboard_Unraid.zip
+          --target "$GITHUB_SHA"
+          --generate-notes
+          --title "${{ steps.release.outputs.tag }}"
