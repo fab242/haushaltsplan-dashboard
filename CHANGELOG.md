@@ -5,6 +5,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-08-22
+
 ### Hinzugefügt
 
 - Aufklappbare KPI-Aufschlüsselungen für Einnahmen, Ausgaben, Planüberschuss, N26-Kontostand und Monatsergebnis.
@@ -30,5 +32,6 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/fab242/haushaltsplan-dashboard/releases/tag/v1.0.0
