@@ -11,15 +11,16 @@ test("Fixkostenstatus zeigt das Zahlungsdatum im Statusfeld", () => {
   assert.match(styles, /\.fixed-payment-status\.is-paid \.status-select/);
 });
 
-test("Monatsansicht trennt Planüberschuss, N26-Kontostand und Monatsergebnis", () => {
+test("Monatsansicht erklärt Plan, tatsächlichen Monat und Bankstand getrennt", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
-  assert.match(app, /kpi\("Planüberschuss", money\(summary\.balancePlan\)/);
-  assert.match(app, /kpi\("N26-Kontostand", n26Balance/);
-  assert.match(app, /kpi\("Monatsergebnis", summary\.balanceActual/);
-  assert.match(app, /kpiBreakdown/);
-  assert.match(styles, /\.kpi-breakdown/);
-  assert.match(styles, /\.kpi-grid-five/);
+  assert.match(app, /budgetSummaryCard/);
+  assert.match(app, /eyebrow: "PLAN"/);
+  assert.match(app, /eyebrow: "TATSÄCHLICH"/);
+  assert.match(app, /eyebrow: "BANK"/);
+  assert.match(app, /summary\.oneOffIncomeActual/);
+  assert.match(styles, /\.budget-summary-grid/);
+  assert.match(styles, /\.budget-summary-card/);
 });
 
 test("Bargeldeinnahmen sind grün markiert und aus den Summen ausgeschlossen", () => {
@@ -35,6 +36,6 @@ test("Einmalige Einnahmen werden nur nach ausdrücklicher Auswahl eingeplant", (
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   assert.match(app, /item\.includeInPlan === true/);
   assert.match(app, /data-field="includeInPlan" data-type="boolean"/);
-  assert.match(app, />Im Plan</);
+  assert.match(app, />Zum Plan addieren</);
   assert.match(app, /type === "Umbuchung"/);
 });
