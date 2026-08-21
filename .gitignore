@@ -1,0 +1,39 @@
+# Lokale Konfiguration und Zugangsdaten
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# Laufzeitdaten und Sicherungen
+data/
+backups/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.log
+
+# Node.js und Testausgaben
+node_modules/
+coverage/
+.nyc_output/
+npm-debug.log*
+
+# Pakete und lokale Werkzeuge
+*.zip
+dist/
+.openai/
+.sites-runtime/
+.wrangler/
+
+# Betriebssystem und Editoren
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
