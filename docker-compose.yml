@@ -1,0 +1,47 @@
+services:
+  haushaltsplan-dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: haushaltsplan-dashboard
+    restart: unless-stopped
+    labels:
+      net.unraid.docker.webui: "http://[IP]:[PORT:7777]/"
+      net.unraid.docker.managed: "composeman"
+    user: "${PUID:-99}:${PGID:-100}"
+    ports:
+      - "7777:7777"
+    environment:
+      TZ: "${TZ:-Europe/Berlin}"
+      PORT: "7777"
+      HOST: "0.0.0.0"
+      SQLITE_DATABASE_FILE: "/app/data/household.sqlite"
+      LEGACY_JSON_FILE: "/app/data/household.json"
+      PGHOST: "${PGHOST}"
+      PGPORT: "${PGPORT:-5432}"
+      PGDATABASE: "${PGDATABASE:-haushaltsplan}"
+      PGUSER: "${PGUSER}"
+      PGPASSWORD: "${PGPASSWORD}"
+      PGSSLMODE: "${PGSSLMODE:-disable}"
+      PGPOOL_MAX: "${PGPOOL_MAX:-5}"
+      DASHBOARD_USER: "${DASHBOARD_USER:-}"
+      DASHBOARD_PASSWORD: "${DASHBOARD_PASSWORD:-}"
+      GMAIL_ENABLED: "${GMAIL_ENABLED:-false}"
+      GMAIL_USER: "${GMAIL_USER:-}"
+      GMAIL_APP_PASSWORD: "${GMAIL_APP_PASSWORD:-}"
+      GMAIL_INVOICE_LABEL: "${GMAIL_INVOICE_LABEL:-Haushaltsplan/Rechnungen}"
+      GMAIL_PROCESSED_LABEL: "${GMAIL_PROCESSED_LABEL:-Haushaltsplan/Verarbeitet}"
+      GMAIL_POLL_MINUTES: "${GMAIL_POLL_MINUTES:-5}"
+      HOME_ASSISTANT_ORIGIN: "${HOME_ASSISTANT_ORIGIN:-http://192.168.0.127:8123}"
+      ENABLE_BANKING_ENABLED: "${ENABLE_BANKING_ENABLED:-false}"
+      ENABLE_BANKING_APPLICATION_ID: "${ENABLE_BANKING_APPLICATION_ID:-}"
+      ENABLE_BANKING_PRIVATE_KEY_FILE: "/app/data/enable-banking-private.pem"
+      ENABLE_BANKING_REDIRECT_URL: "${ENABLE_BANKING_REDIRECT_URL:-https://unraid.tail145be0.ts.net/api/banking/callback}"
+      ENABLE_BANKING_COUNTRY: "${ENABLE_BANKING_COUNTRY:-DE}"
+      ENABLE_BANKING_SYNC_MINUTES: "${ENABLE_BANKING_SYNC_MINUTES:-360}"
+      ENABLE_BANKING_COOLDOWN_HOURS: "${ENABLE_BANKING_COOLDOWN_HOURS:-6}"
+      ENABLE_BANKING_OVERLAP_DAYS: "${ENABLE_BANKING_OVERLAP_DAYS:-2}"
+      ENABLE_BANKING_ACCOUNT_REFRESH_HOURS: "${ENABLE_BANKING_ACCOUNT_REFRESH_HOURS:-168}"
+      ENABLE_BANKING_INITIAL_DATE: "${ENABLE_BANKING_INITIAL_DATE:-2000-01-01}"
+    volumes:
+      - ./data:/app/data

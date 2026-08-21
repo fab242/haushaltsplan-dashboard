@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "settings": {
+    "planYear": 2026,
+    "currency": "EUR",
+    "locale": "de-DE",
+    "quarterMonths": [3, 6, 9, 12],
+    "serverAddress": "192.168.0.83",
+    "serverPort": 7777
+  },
+  "categories": [
+    "Abos",
+    "Bank",
+    "Familie",
+    "Freizeit",
+    "Gesundheit & Sport",
+    "Gutschrift",
+    "Kommunikation",
+    "Kredit",
+    "Reisen",
+    "Rundfunk",
+    "Shopping",
+    "Sonstiges",
+    "Versicherungen",
+    "Wohnen"
+  ],
+  "accounts": [
+    {
+      "id": "account-private",
+      "name": "Privatkonto",
+      "iban": "DE16 1001 1001 2624 3315 19",
+      "usage": "Gehalt und private Ausgaben"
+    },
+    {
+      "id": "account-household",
+      "name": "Haushaltskonto",
+      "iban": "DE57 1001 1001 2968 7945 62",
+      "usage": "Laufende Haushaltskosten"
+    }
+  ],
+  "recurringIncome": [
+    {
+      "id": "income-salary",
+      "type": "Regelmäßig",
+      "name": "Gehalt",
+      "account": "Privatkonto",
+      "frequency": "monthly",
+      "availabilityOffset": 1,
+      "amount": 3250.27,
+      "amountSchedule": [],
+      "note": "Basiswert aus der Excel-Vorlage"
+    },
+    {
+      "id": "income-bonus",
+      "type": "Bonus",
+      "name": "Zielvergütung",
+      "account": "Privatkonto",
+      "frequency": "quarterly",
+      "availabilityOffset": 1,
+      "amount": 771.26,
+      "amountSchedule": [],
+      "note": "März, Juni, September und Dezember"
+    }
+  ],
+  "fixedCosts": [
+    { "id": "fixed-rent", "category": "Wohnen", "name": "Miete", "account": "Haushaltskonto", "due": "zum 03.", "amount": 655, "note": "" },
+    { "id": "fixed-parking", "category": "Wohnen", "name": "Parkplatz", "account": "Haushaltskonto", "due": "zum 15.", "amount": 25, "note": "" },
+    { "id": "fixed-power", "category": "Wohnen", "name": "Strom", "account": "Haushaltskonto", "due": "", "amount": 70, "note": "" },
+    { "id": "fixed-phone", "category": "Kommunikation", "name": "Internet/Handy", "account": "Haushaltskonto", "due": "", "amount": 134.7, "note": "" },
+    { "id": "fixed-netflix", "category": "Abos", "name": "Netflix", "account": "Haushaltskonto", "due": "", "amount": 4.99, "note": "" },
+    { "id": "fixed-apple", "category": "Abos", "name": "Apple Account", "account": "Haushaltskonto", "due": "", "amount": 19.98, "note": "" },
+    { "id": "fixed-itunes", "category": "Abos", "name": "iTunes Match (p.a.)", "account": "Haushaltskonto", "due": "", "amount": 2.0825, "note": "Jahresbeitrag als Monatsrücklage" },
+    { "id": "fixed-dental", "category": "Versicherungen", "name": "Zahnversicherung", "account": "Haushaltskonto", "due": "", "amount": 35.61, "note": "" },
+    { "id": "fixed-prime", "category": "Abos", "name": "Amazon Prime (p.a.)", "account": "Haushaltskonto", "due": "", "amount": 7.4916666667, "note": "Jahresbeitrag als Monatsrücklage" },
+    { "id": "fixed-phv", "category": "Versicherungen", "name": "PHV (p.a.)", "account": "Haushaltskonto", "due": "", "amount": 4.9283333333, "note": "Jahresbeitrag als Monatsrücklage" },
+    { "id": "fixed-home", "category": "Versicherungen", "name": "Hausratversicherung (p.a.)", "account": "Haushaltskonto", "due": "", "amount": 3.1083333333, "note": "Jahresbeitrag als Monatsrücklage" },
+    { "id": "fixed-guarantee", "category": "Versicherungen", "name": "Mietaval (p.a.)", "account": "Haushaltskonto", "due": "", "amount": 4.9516666667, "note": "Jahresbeitrag als Monatsrücklage" },
+    { "id": "fixed-spotify", "category": "Abos", "name": "Spotify", "account": "Haushaltskonto", "due": "", "amount": 12.99, "note": "" },
+    { "id": "fixed-kjell", "category": "Familie", "name": "Unterhalt Kjell", "account": "Haushaltskonto", "due": "", "amount": 706.5, "note": "" },
+    { "id": "fixed-rune", "category": "Familie", "name": "Unterhalt Rune", "account": "Haushaltskonto", "due": "", "amount": 585.5, "note": "" },
+    { "id": "fixed-fitx", "category": "Gesundheit & Sport", "name": "FitX", "account": "Haushaltskonto", "due": "", "amount": 29, "note": "" },
+    { "id": "fixed-bank", "category": "Bank", "name": "Commerzbank", "account": "Haushaltskonto", "due": "", "amount": 4.9, "note": "" },
+    { "id": "fixed-gez", "category": "Rundfunk", "name": "GEZ", "account": "Haushaltskonto", "due": "", "amount": 18.36, "note": "" },
+    { "id": "fixed-strato", "category": "Abos", "name": "Strato", "account": "Privatkonto", "due": "", "amount": 12, "note": "" },
+    { "id": "fixed-dieter", "category": "Gutschrift", "name": "Dieter", "account": "Privatkonto", "due": "", "amount": -10, "note": "" }
+  ],
+  "loans": [
+    { "id": "loan-nimara", "name": "PayPal Nimara", "account": "Kreditkonto", "due": "zum 03.", "amount": 15.01, "balance": 270.26, "note": "" },
+    { "id": "loan-samsung", "name": "PayPal Samsung", "account": "Kreditkonto", "due": "zum 15.", "amount": 38.33, "balance": 651.69, "note": "" },
+    { "id": "loan-easybank", "name": "Easybank", "account": "Kreditkonto", "due": "", "amount": 161.38, "balance": 5295.24, "note": "" },
+    { "id": "loan-amazon", "name": "Amazon Visa", "account": "Kreditkonto", "due": "", "amount": 115.14, "balance": 5996.34, "note": "" },
+    { "id": "loan-easybank-credit", "name": "Easybank Kredit", "account": "Kreditkonto", "due": "", "amount": 274, "balance": 20816.75, "note": "" },
+    { "id": "loan-paypal", "name": "PayPal", "account": "Kreditkonto", "due": "", "amount": 64.31, "balance": 1414.91, "note": "" }
+  ],
+  "oneOffExpenses": [
+    { "id": "expense-commerzbank", "date": "", "name": "Commerzbank (Sonderzahlung)", "category": "Kredit", "amount": 978.38, "status": "Offen", "note": "Kein Termin in der Vorlage; Datum ergänzen" },
+    { "id": "expense-kino", "date": "2026-09-22", "name": "Kino", "category": "Freizeit", "amount": 31.65, "status": "Offen", "note": "" },
+    { "id": "expense-expedia", "date": "2026-09-26", "name": "Expedia", "category": "Reisen", "amount": 77.73, "status": "Offen", "note": "" },
+    { "id": "expense-esn-1", "date": "2026-10-06", "name": "ESN", "category": "Sonstiges", "amount": 52.54, "status": "Offen", "note": "" },
+    { "id": "expense-uniplo", "date": "2026-10-22", "name": "Uniplo", "category": "Shopping", "amount": 34.65, "status": "Offen", "note": "" },
+    { "id": "expense-ali", "date": "2026-10-23", "name": "Ali", "category": "Shopping", "amount": 23.55, "status": "Offen", "note": "" },
+    { "id": "expense-esn-2", "date": "2026-10-25", "name": "ESN", "category": "Sonstiges", "amount": 68.64, "status": "Offen", "note": "" }
+  ],
+  "oneOffIncome": [
+    { "id": "extra-lagerboxen", "date": "", "name": "Lagerboxen", "amount": 277.78, "status": "Erhalten", "account": "Privatkonto", "note": "Datum ergänzen" },
+    { "id": "extra-payback", "date": "", "name": "Payback", "amount": 323, "status": "Erhalten", "account": "Privatkonto", "note": "Datum ergänzen" },
+    { "id": "extra-tax", "date": "", "name": "Steuerrückerstattung", "amount": 2668, "status": "Erhalten", "account": "Privatkonto", "note": "Datum ergänzen" },
+    { "id": "extra-garden", "date": "", "name": "Garten", "amount": 5500, "status": "Offen", "account": "Privatkonto", "note": "Datum ergänzen" },
+    { "id": "extra-childseat", "date": "", "name": "Kindersitz", "amount": 40, "status": "Erhalten", "account": "Privatkonto", "note": "Datum ergänzen" },
+    { "id": "extra-playmobil", "date": "", "name": "Playmobil", "amount": 0, "status": "Offen", "account": "Privatkonto", "note": "Datum ergänzen" },
+    { "id": "extra-ebay", "date": "", "name": "eBay", "amount": 370, "status": "Offen", "account": "Privatkonto", "note": "Datum ergänzen" },
+    { "id": "extra-lightburn", "date": "", "name": "Lightburn", "amount": null, "status": "Offen", "account": "Privatkonto", "note": "Datum ergänzen" }
+  ],
+  "months": {}
+}

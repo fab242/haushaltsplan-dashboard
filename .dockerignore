@@ -1,0 +1,9 @@
+.git
+.env
+.openai
+.sites-runtime
+.wrangler
+data
+dist
+node_modules
+npm-debug.log

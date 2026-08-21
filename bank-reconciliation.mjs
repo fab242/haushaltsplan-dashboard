@@ -1,0 +1,667 @@
+import { isFixedCostDue } from "./fixed-cost-schedule.mjs";
+
+const BLOCKED_TRANSACTION_STATUS = /PEND|PDNG|INFO|CANC|RJCT|REJECT|REVOK/i;
+const GENERIC_WORDS = new Set([
+  "abo", "account", "bank", "beitrag", "gebuehr", "gebuhr", "konto", "monat",
+  "monatlich", "payment", "rechnung", "versicherung", "zahlung",
+]);
+
+function text(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function cents(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.round(Math.abs(amount) * 100) : null;
+}
+
+function transactionDate(transaction) {
+  const value = String(transaction.booking_date || transaction.value_date || "");
+  return /^20\d{2}-\d{2}-\d{2}$/.test(value) ? value : "";
+}
+
+function transactionText(transaction) {
+  return text(`${transaction.counterparty || ""} ${transaction.remittance || ""}`);
+}
+
+function itemTerms(item) {
+  const configured = String(item.bankMatch || "").trim();
+  const itemName = text(item.name);
+  const terms = configured ? configured.split(/[;,|\n]+/).map(text).filter(Boolean) : [];
+  terms.push(...itemName.split(" ")
+    .filter((word) => word.length >= 4 && !GENERIC_WORDS.has(word)));
+  if (/rundfunk|dradio|deutschlandradio|ard zdf/.test(itemName)) {
+    terms.push("ard zdf", "deutschlandradio", "beitragsservice");
+  }
+  return [...new Set(terms)];
+}
+
+function configuredTextMatches(item, transaction) {
+  const configured = String(item.bankMatch || "").trim();
+  if (!configured) return false;
+  const haystack = transactionText(transaction);
+  return configured.split(/[;,|\n]+/).map(text).filter(Boolean).some((term) => haystack.includes(term));
+}
+
+function textMatches(item, transaction) {
+  const haystack = transactionText(transaction);
+  return Boolean(haystack && itemTerms(item).some((term) => haystack.includes(term)));
+}
+
+function accountMatches(item, transaction) {
+  const planned = text(item.account);
+  const booked = text(transaction.account_name);
+  return Boolean(planned && booked && (planned === booked || planned.includes(booked) || booked.includes(planned)));
+}
+
+function isEligibleTransaction(transaction, planYear, usedTransactionIds) {
+  const date = transactionDate(transaction);
+  const externalId = String(transaction.external_id || "");
+  return /^n26(?:\s|$)/i.test(String(transaction.provider_name || ""))
+    && Number(transaction.amount) < 0
+    && String(transaction.currency || "EUR").toUpperCase() === "EUR"
+    && !BLOCKED_TRANSACTION_STATUS.test(String(transaction.status || ""))
+    && date.startsWith(`${planYear}-`)
+    && externalId
+    && !usedTransactionIds.has(externalId);
+}
+
+function emptyMonth() {
+  return {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} },
+    manualIncome: [],
+    manualExpenses: [],
+    notes: "",
+  };
+}
+
+function ensureMonth(data, monthKey) {
+  data.months ||= {};
+  data.months[monthKey] ||= emptyMonth();
+  const month = data.months[monthKey];
+  month.actuals ||= {};
+  month.actuals.fixed ||= {};
+  month.actuals.income ||= {};
+  month.actuals.loans ||= {};
+  month.actuals.oneOffExpenses ||= {};
+  month.manualIncome ||= [];
+  month.manualExpenses ||= [];
+  month.notes ||= "";
+  return month;
+}
+
+function isEligibleFixedCost(item, month, monthKey) {
+  const record = month?.actuals?.fixed?.[item.id] || {};
+  const period = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(monthKey);
+  const plannedCents = cents(item.amount);
+  const actualCents = cents(record.actual);
+  const untouched = record.actual === null || record.actual === undefined;
+  const planValueWasCopiedManually = actualCents !== null && actualCents === plannedCents;
+  return Number(item.amount) > 0
+    && Boolean(period && isFixedCostDue(item, Number(period[1]), Number(period[2])))
+    && !record.bankingTransactionId
+    && (untouched || planValueWasCopiedManually);
+}
+
+function applyMatch(data, monthKey, item, transaction, matchedAt) {
+  const month = ensureMonth(data, monthKey);
+  const existing = month.actuals.fixed[item.id] || {};
+  month.actuals.fixed[item.id] = {
+    ...existing,
+    actual: Math.abs(Number(transaction.amount)),
+    status: "Bezahlt",
+    paymentDate: transactionDate(transaction),
+    bankingProvider: "N26",
+    bankingTransactionId: String(transaction.external_id),
+    bankingAccount: String(transaction.account_name || ""),
+    bankingCounterparty: String(transaction.counterparty || ""),
+    bankingMatchedAt: matchedAt,
+  };
+  return {
+    month: monthKey,
+    fixedCostId: item.id,
+    name: item.name,
+    amount: Math.abs(Number(transaction.amount)),
+    date: transactionDate(transaction),
+    transactionId: String(transaction.external_id),
+  };
+}
+
+function existingUsedTransactionIds(data, { includeIncome = true, includeManualIncome = true } = {}) {
+  const used = new Set();
+  for (const month of Object.values(data.months || {})) {
+    for (const section of ["fixed", "loans", ...(includeIncome ? ["income"] : [])]) {
+      for (const record of Object.values(month?.actuals?.[section] || {})) {
+        if (record?.bankingTransactionId) used.add(String(record.bankingTransactionId));
+      }
+    }
+    if (includeManualIncome) {
+      for (const item of month?.manualIncome || []) {
+        if (item?.bankingTransactionId) used.add(String(item.bankingTransactionId));
+      }
+    }
+  }
+  return used;
+}
+
+function incomeBudgetPeriod(transaction, item) {
+  const match = /^(20\d{2})-(0[1-9]|1[0-2])-\d{2}$/.exec(transactionDate(transaction));
+  if (!match) return null;
+  const offset = item.availabilityOffset === 0 ? 0 : 1;
+  const serial = Number(match[1]) * 12 + Number(match[2]) - 1 + offset;
+  const year = Math.floor(serial / 12);
+  const month = ((serial % 12) + 12) % 12;
+  return { year, month, key: `${year}-${String(month + 1).padStart(2, "0")}` };
+}
+
+function recurringIncomeAmount(item, budgetKey) {
+  let amount = Number(item.amount) || 0;
+  for (const change of item.amountSchedule || []) {
+    if (String(change.from || "") > budgetKey) break;
+    const candidate = Number(change.amount);
+    if (Number.isFinite(candidate)) amount = candidate;
+  }
+  return amount;
+}
+
+function incomeDueForTransaction(data, item, transaction) {
+  if (item.frequency !== "quarterly") return true;
+  const paymentMonth = Number(transactionDate(transaction).slice(5, 7));
+  return (data.settings?.quarterMonths || [3, 6, 9, 12]).map(Number).includes(paymentMonth);
+}
+
+function incomeCandidates(data, transaction) {
+  const incomes = (data.recurringIncome || []).filter((item) => Number(item.amount) > 0 && incomeDueForTransaction(data, item, transaction));
+  const configuredCandidates = incomes.filter((item) => configuredTextMatches(item, transaction));
+  if (configuredCandidates.length === 1) return configuredCandidates;
+  const semanticCandidates = incomes.filter((item) => textMatches(item, transaction));
+  if (semanticCandidates.length === 1) return semanticCandidates;
+  const amountCandidates = incomes.filter((item) => {
+    const period = incomeBudgetPeriod(transaction, item);
+    return period && cents(recurringIncomeAmount(item, period.key)) === cents(transaction.amount);
+  });
+  const textCandidates = amountCandidates.filter((item) => textMatches(item, transaction));
+  if (textCandidates.length === 1) return textCandidates;
+  const accountCandidates = amountCandidates.filter((item) => accountMatches(item, transaction));
+  if (accountCandidates.length === 1) return accountCandidates;
+  return amountCandidates.length === 1 ? amountCandidates : [];
+}
+
+export function reconcileN26Income(source, transactions, matchedAt = new Date().toISOString()) {
+  const data = structuredClone(source);
+  const usedTransactionIds = existingUsedTransactionIds(data, { includeIncome: false, includeManualIncome: false });
+  const matches = [];
+  for (const transaction of transactions || []) {
+    const externalId = String(transaction.external_id || "");
+    if (!/^n26(?:\s|$)/i.test(String(transaction.provider_name || ""))
+      || Number(transaction.amount) <= 0
+      || String(transaction.currency || "EUR").toUpperCase() !== "EUR"
+      || BLOCKED_TRANSACTION_STATUS.test(String(transaction.status || ""))
+      || !transactionDate(transaction)
+      || !externalId
+      || usedTransactionIds.has(externalId)) continue;
+    const candidates = incomeCandidates(data, transaction);
+    if (candidates.length !== 1) continue;
+    const item = candidates[0];
+    const period = incomeBudgetPeriod(transaction, item);
+    if (!period || period.year < 2020 || period.year > 2100) continue;
+    let conflictingIncomeUsage = false;
+    let alreadyCorrect = false;
+    for (const [storedMonthKey, storedMonth] of Object.entries(data.months || {})) {
+      for (const [incomeId, record] of Object.entries(storedMonth?.actuals?.income || {})) {
+        if (String(record?.bankingTransactionId || "") !== externalId) continue;
+        if (incomeId !== item.id) conflictingIncomeUsage = true;
+        else if (storedMonthKey === period.key) alreadyCorrect = true;
+      }
+    }
+    if (conflictingIncomeUsage) continue;
+    if (alreadyCorrect) {
+      usedTransactionIds.add(externalId);
+      continue;
+    }
+    const month = ensureMonth(data, period.key);
+    const existing = month.actuals.income[item.id] || {};
+    if (existing.bankingTransactionId) continue;
+    const explicitlyMatched = configuredTextMatches(item, transaction);
+    if (existing.actual !== null
+      && existing.actual !== undefined
+      && cents(existing.actual) !== cents(transaction.amount)
+      && !explicitlyMatched) continue;
+    for (const storedMonth of Object.values(data.months || {})) {
+      const record = storedMonth?.actuals?.income?.[item.id];
+      if (String(record?.bankingTransactionId || "") === externalId) delete storedMonth.actuals.income[item.id];
+    }
+    month.actuals.income[item.id] = {
+      ...existing,
+      actual: Number(transaction.amount),
+      status: "Erhalten",
+      paymentDate: transactionDate(transaction),
+      bankingProvider: "N26",
+      bankingTransactionId: externalId,
+      bankingAccount: String(transaction.account_name || ""),
+      bankingCounterparty: String(transaction.counterparty || ""),
+      bankingMatchedAt: matchedAt,
+    };
+    for (const storedMonth of Object.values(data.months || {})) {
+      storedMonth.manualIncome = (storedMonth.manualIncome || []).filter((entry) => String(entry.bankingTransactionId || "") !== externalId);
+    }
+    usedTransactionIds.add(externalId);
+    matches.push({
+      kind: "income",
+      month: period.key,
+      incomeId: item.id,
+      name: item.name,
+      amount: Number(transaction.amount),
+      date: transactionDate(transaction),
+      transactionId: externalId,
+    });
+  }
+  if (matches.length) data.updatedAt = matchedAt;
+  return { data, matched: matches.length, matches };
+}
+
+export function reconcileN26FixedCosts(source, transactions, matchedAt = new Date().toISOString()) {
+  const data = structuredClone(source);
+  const planYear = Number(data.settings?.planYear);
+  const usedTransactionIds = existingUsedTransactionIds(data);
+  const eligible = (transactions || []).filter((transaction) => isEligibleTransaction(transaction, planYear, usedTransactionIds));
+  const byMonth = Map.groupBy(eligible, (transaction) => transactionDate(transaction).slice(0, 7));
+  const matches = [];
+
+  for (const [monthKey, monthTransactions] of byMonth) {
+    const month = data.months?.[monthKey] || emptyMonth();
+    const remainingItems = (data.fixedCosts || []).filter((item) => isEligibleFixedCost(item, month, monthKey));
+    const remainingTransactions = [...monthTransactions];
+
+    const matchPair = (item, transaction) => {
+      matches.push(applyMatch(data, monthKey, item, transaction, matchedAt));
+      remainingItems.splice(remainingItems.indexOf(item), 1);
+      remainingTransactions.splice(remainingTransactions.indexOf(transaction), 1);
+    };
+
+    let progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (const item of [...remainingItems]) {
+        const candidates = remainingTransactions.filter((transaction) => cents(transaction.amount) === cents(item.amount));
+        const strong = candidates.filter((transaction) => textMatches(item, transaction) || accountMatches(item, transaction));
+        if (strong.length !== 1) continue;
+        const transaction = strong[0];
+        const competing = remainingItems.filter((other) => other !== item
+          && cents(other.amount) === cents(transaction.amount)
+          && (textMatches(other, transaction) || accountMatches(other, transaction)));
+        if (competing.length) continue;
+        matchPair(item, transaction);
+        progressed = true;
+      }
+    }
+
+    for (const item of [...remainingItems]) {
+      const candidates = remainingTransactions.filter((transaction) => textMatches(item, transaction));
+      if (candidates.length !== 1) continue;
+      const transaction = candidates[0];
+      const competing = remainingItems.filter((other) => other !== item && textMatches(other, transaction));
+      if (!competing.length) matchPair(item, transaction);
+    }
+
+    const itemGroups = Map.groupBy(remainingItems.filter((item) => !text(item.bankMatch)), (item) => cents(item.amount));
+    const transactionGroups = Map.groupBy(remainingTransactions, (transaction) => cents(transaction.amount));
+    for (const [amount, items] of itemGroups) {
+      const candidates = transactionGroups.get(amount) || [];
+      if (items.length === 1 && candidates.length === 1) matchPair(items[0], candidates[0]);
+    }
+  }
+
+  if (matches.length) data.updatedAt = matchedAt;
+  return { data, matched: matches.length, matches };
+}
+
+function loanCandidates(data, transaction) {
+  const loans = (data.loans || []).filter((loan) => Number(loan.amount) > 0);
+  const configuredCandidates = loans.filter((loan) => configuredTextMatches(loan, transaction));
+  if (configuredCandidates.length === 1) return configuredCandidates;
+  const amountCandidates = loans.filter((loan) => cents(loan.amount) === cents(transaction.amount));
+  const textCandidates = amountCandidates.filter((loan) => textMatches(loan, transaction));
+  if (textCandidates.length === 1) return textCandidates;
+  const accountCandidates = amountCandidates.filter((loan) => accountMatches(loan, transaction));
+  if (accountCandidates.length === 1) return accountCandidates;
+  return amountCandidates.length === 1 ? amountCandidates : [];
+}
+
+export function reconcileN26LoanPayments(source, transactions, matchedAt = new Date().toISOString()) {
+  const data = structuredClone(source);
+  const planYear = Number(data.settings?.planYear);
+  const usedTransactionIds = existingUsedTransactionIds(data);
+  const eligible = (transactions || []).filter((transaction) => isEligibleTransaction(transaction, planYear, usedTransactionIds));
+  const matches = [];
+  for (const transaction of eligible) {
+    const monthKey = transactionDate(transaction).slice(0, 7);
+    const month = ensureMonth(data, monthKey);
+    const candidates = loanCandidates(data, transaction).filter((loan) => {
+      const record = month.actuals.loans?.[loan.id] || {};
+      const actualCents = cents(record.actual);
+      return !record.bankingTransactionId
+        && (record.actual === null || record.actual === undefined || actualCents === cents(loan.amount));
+    });
+    if (candidates.length !== 1) continue;
+    const loan = candidates[0];
+    const existing = month.actuals.loans[loan.id] || {};
+    month.actuals.loans[loan.id] = {
+      ...existing,
+      actual: Math.abs(Number(transaction.amount)),
+      status: "Bezahlt",
+      paymentDate: transactionDate(transaction),
+      bankingProvider: "N26",
+      bankingTransactionId: String(transaction.external_id),
+      bankingAccount: String(transaction.account_name || ""),
+      bankingCounterparty: String(transaction.counterparty || ""),
+      bankingMatchedAt: matchedAt,
+    };
+    usedTransactionIds.add(String(transaction.external_id));
+    matches.push({
+      month: monthKey,
+      loanId: loan.id,
+      name: loan.name,
+      amount: Math.abs(Number(transaction.amount)),
+      date: transactionDate(transaction),
+      transactionId: String(transaction.external_id),
+    });
+  }
+  if (matches.length) data.updatedAt = matchedAt;
+  return { data, matched: matches.length, matches };
+}
+
+function expenseName(transaction) {
+  const counterparty = String(transaction.counterparty || "").trim();
+  const remittance = String(transaction.remittance || "").trim();
+  return (counterparty || remittance || "N26-Ausgabe").slice(0, 120);
+}
+
+function transactionDay(transaction) {
+  const date = transactionDate(transaction);
+  return date ? Date.parse(`${date}T00:00:00Z`) / 86_400_000 : null;
+}
+
+function bookedN26Transactions(transactions) {
+  return (transactions || []).filter((transaction) => transactionDate(transaction)
+    && /^n26(?:\s|$)/i.test(String(transaction.provider_name || ""))
+    && String(transaction.currency || "EUR").toUpperCase() === "EUR"
+    && !BLOCKED_TRANSACTION_STATUS.test(String(transaction.status || "")));
+}
+
+function hasInternalN26TransferText(item) {
+  const value = `${String(item.counterparty || item.name || "")} ${String(item.remittance || item.note || "")}`;
+  return /\b(?:\d+\s*x\s*)?aufrundungsregel\b|\beinkommensverteiler\b|\bvon\s+.+\s+nach\s+.+\b/i.test(value);
+}
+
+function internalN26TransferIds(transactions) {
+  const booked = bookedN26Transactions(transactions);
+  const credits = booked.filter((transaction) => Number(transaction.amount) > 0 && String(transaction.account_uid || ""));
+  const usedCreditIds = new Set();
+  const transferIds = new Set(booked
+    .filter(hasInternalN26TransferText)
+    .map((transaction) => String(transaction.external_id || ""))
+    .filter(Boolean));
+  for (const debit of booked.filter((transaction) => Number(transaction.amount) < 0 && String(transaction.account_uid || ""))) {
+    const debitDay = transactionDay(debit);
+    const counterpart = credits.find((credit) => String(credit.account_uid) !== String(debit.account_uid)
+      && !usedCreditIds.has(String(credit.external_id || ""))
+      && cents(credit.amount) === cents(debit.amount)
+      && Math.abs(transactionDay(credit) - debitDay) <= 2);
+    if (counterpart) {
+      transferIds.add(String(debit.external_id || ""));
+      transferIds.add(String(counterpart.external_id || ""));
+      usedCreditIds.add(String(counterpart.external_id || ""));
+    }
+  }
+  return transferIds;
+}
+
+export function importUnmatchedN26Income(source, transactions, importedAt = new Date().toISOString()) {
+  const data = structuredClone(source);
+  let removedInternalIncome = 0;
+  for (const month of Object.values(data.months || {})) {
+    month.manualIncome = (month.manualIncome || []).filter((entry) => {
+      const importedByN26 = String(entry.bankingProvider || "").toUpperCase() === "N26"
+        && Boolean(entry.bankingTransactionId);
+      const remove = importedByN26 && hasInternalN26TransferText(entry);
+      if (remove) removedInternalIncome += 1;
+      return !remove;
+    });
+  }
+  const usedTransactionIds = existingUsedTransactionIds(data);
+  const internalTransferIds = internalN26TransferIds(transactions);
+  const matches = [];
+  for (const transaction of bookedN26Transactions(transactions)) {
+    const externalId = String(transaction.external_id || "");
+    const date = transactionDate(transaction);
+    if (Number(transaction.amount) <= 0 || !externalId || usedTransactionIds.has(externalId)
+      || internalTransferIds.has(externalId)) continue;
+    const monthKey = date.slice(0, 7);
+    if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(monthKey)) continue;
+    const month = ensureMonth(data, monthKey);
+    const amount = Number(transaction.amount);
+    const name = expenseName(transaction).replace(/^N26-Ausgabe$/, "N26-Einnahme");
+    month.manualIncome.push({
+      id: `n26-income-${externalId}`,
+      type: "Einmalig",
+      name,
+      account: String(transaction.account_name || ""),
+      date,
+      paymentDate: date,
+      amount,
+      actual: amount,
+      status: "Erhalten",
+      note: String(transaction.remittance || "").trim().slice(0, 500),
+      bankingProvider: "N26",
+      bankingTransactionId: externalId,
+      bankingAccount: String(transaction.account_name || ""),
+      bankingCounterparty: String(transaction.counterparty || ""),
+      importedAt,
+    });
+    usedTransactionIds.add(externalId);
+    matches.push({ kind: "manualIncome", month: monthKey, name, amount, date, transactionId: externalId });
+  }
+  if (matches.length || removedInternalIncome) data.updatedAt = importedAt;
+  return { data, imported: matches.length, matched: matches.length, matches, removedInternalIncome };
+}
+
+function fixedCostTextExclusionIds(data, transactions, targetYear, monthKey) {
+  const ids = new Set();
+  const fixedCosts = data.fixedCosts || [];
+  for (const transaction of transactions || []) {
+    if (!isEligibleTransaction(transaction, targetYear, new Set())
+      || !transactionDate(transaction).startsWith(`${monthKey}-`)) continue;
+    const haystack = transactionText(transaction);
+    const candidates = fixedCosts.filter((item) => {
+      const itemName = text(item.name);
+      const directNameMatch = itemName.length >= 6 && haystack.includes(itemName);
+      const explicitMatch = (String(item.bankMatch || "").trim()
+        || /rundfunk|dradio|deutschlandradio|ard\s*,?\s*zdf/i.test(String(item.name || "")))
+        && textMatches(item, transaction);
+      return directNameMatch || explicitMatch;
+    });
+    if (candidates.length === 1) ids.add(String(transaction.external_id || ""));
+  }
+  return ids;
+}
+
+function loanPaymentExclusionIds(data, transactions, targetYear, monthKey) {
+  const ids = new Set();
+  for (const transaction of transactions || []) {
+    if (!isEligibleTransaction(transaction, targetYear, new Set())
+      || !transactionDate(transaction).startsWith(`${monthKey}-`)) continue;
+    if (loanCandidates(data, transaction).length === 1) ids.add(String(transaction.external_id || ""));
+  }
+  return ids;
+}
+
+export function replaceMonthExpensesWithN26(source, transactions, { year, month, importedAt = new Date().toISOString() }) {
+  const data = structuredClone(source);
+  const targetYear = Number(year);
+  const targetMonth = Number(month);
+  if (!Number.isInteger(targetYear) || targetYear < 2020 || targetYear > 2100
+    || !Number.isInteger(targetMonth) || targetMonth < 1 || targetMonth > 12) {
+    throw new Error("Ungültiger Zielmonat für den N26-Ausgabenimport.");
+  }
+  const monthKey = `${targetYear}-${String(targetMonth).padStart(2, "0")}`;
+  const usedFixedTransactionIds = existingUsedTransactionIds(data);
+  const textMatchedFixedTransactionIds = fixedCostTextExclusionIds(data, transactions, targetYear, monthKey);
+  const loanTransactionIds = loanPaymentExclusionIds(data, transactions, targetYear, monthKey);
+  const excludedFixedTransactionIds = new Set([...usedFixedTransactionIds, ...textMatchedFixedTransactionIds]);
+  const excludedPlannedTransactionIds = new Set([...excludedFixedTransactionIds, ...loanTransactionIds]);
+  const internalTransferIds = internalN26TransferIds(transactions);
+  const importedTransactions = (transactions || [])
+    .filter((transaction) => isEligibleTransaction(transaction, targetYear, excludedPlannedTransactionIds))
+    .filter((transaction) => transactionDate(transaction).startsWith(`${monthKey}-`))
+    .filter((transaction) => !internalTransferIds.has(String(transaction.external_id || "")))
+    .sort((left, right) => transactionDate(left).localeCompare(transactionDate(right))
+      || String(left.external_id).localeCompare(String(right.external_id)));
+  const target = ensureMonth(data, monthKey);
+  const removed = target.manualExpenses.length;
+  target.manualExpenses = importedTransactions.map((transaction) => ({
+    id: `n26-expense-${transaction.external_id}`,
+    date: transactionDate(transaction),
+    name: expenseName(transaction),
+    category: "Sonstiges",
+    amount: Math.abs(Number(transaction.amount)),
+    actual: Math.abs(Number(transaction.amount)),
+    status: "Bezahlt",
+    note: String(transaction.remittance || "").trim().slice(0, 500),
+    bankingProvider: "N26",
+    bankingTransactionId: String(transaction.external_id),
+    bankingAccount: String(transaction.account_name || ""),
+    importedAt,
+  }));
+  if (!Array.isArray(data.categories)) data.categories = [];
+  if (!data.categories.includes("Sonstiges")) data.categories.push("Sonstiges");
+  data.updatedAt = importedAt;
+  return {
+    data,
+    month: monthKey,
+    removed,
+    imported: target.manualExpenses.length,
+    excludedFixedCosts: (transactions || []).filter((transaction) => excludedFixedTransactionIds.has(String(transaction.external_id || ""))
+      && transactionDate(transaction).startsWith(`${monthKey}-`)).length,
+    excludedLoanPayments: (transactions || []).filter((transaction) => loanTransactionIds.has(String(transaction.external_id || ""))
+      && transactionDate(transaction).startsWith(`${monthKey}-`)).length,
+    excludedInternalTransfers: (transactions || []).filter((transaction) => internalTransferIds.has(String(transaction.external_id || ""))
+      && Number(transaction.amount) < 0
+      && transactionDate(transaction).startsWith(`${monthKey}-`)).length,
+  };
+}
+
+export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toISOString()) {
+  const data = structuredClone(source);
+  const matches = [];
+  for (const [monthKey, month] of Object.entries(data.months || {})) {
+    const period = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(monthKey);
+    if (!period || !Array.isArray(month.manualExpenses)) continue;
+    const kept = [];
+    for (const expense of month.manualExpenses) {
+      const isN26Import = /^n26$/i.test(String(expense.bankingProvider || ""))
+        && String(expense.bankingTransactionId || "");
+      if (!isN26Import) {
+        kept.push(expense);
+        continue;
+      }
+      const expenseNameText = text(expense.name);
+      const transaction = {
+        counterparty: expense.name,
+        remittance: expense.note,
+        amount: -(Number(expense.actual ?? expense.amount) || 0),
+      };
+      const candidates = (data.fixedCosts || []).filter((fixedCost) => {
+        if (!isFixedCostDue(fixedCost, Number(period[1]), Number(period[2]))) return false;
+        const fixedNameText = text(fixedCost.name);
+        const directNameMatch = fixedNameText.length >= 6
+          && (expenseNameText.includes(fixedNameText) || fixedNameText.includes(expenseNameText));
+        return directNameMatch || textMatches(fixedCost, transaction);
+      });
+      if (candidates.length !== 1) {
+        kept.push(expense);
+        continue;
+      }
+      const fixedCost = candidates[0];
+      month.actuals ||= {};
+      month.actuals.fixed ||= {};
+      const existing = month.actuals.fixed[fixedCost.id] || {};
+      month.actuals.fixed[fixedCost.id] = {
+        ...existing,
+        actual: Math.abs(Number(expense.actual ?? expense.amount) || 0),
+        status: "Bezahlt",
+        paymentDate: String(expense.date || ""),
+        bankingProvider: "N26",
+        bankingTransactionId: String(expense.bankingTransactionId),
+        bankingAccount: String(expense.bankingAccount || fixedCost.account || ""),
+        bankingCounterparty: String(expense.name || ""),
+        bankingMatchedAt: cleanedAt,
+      };
+      matches.push({
+        kind: "fixed",
+        month: monthKey,
+        fixedCostId: fixedCost.id,
+        name: fixedCost.name,
+        transactionId: String(expense.bankingTransactionId),
+      });
+      continue;
+    }
+    month.manualExpenses = kept;
+  }
+  for (const [monthKey, month] of Object.entries(data.months || {})) {
+    if (!Array.isArray(month.manualExpenses)) continue;
+    const kept = [];
+    for (const expense of month.manualExpenses) {
+      const isN26Import = /^n26$/i.test(String(expense.bankingProvider || ""))
+        && String(expense.bankingTransactionId || "");
+      if (!isN26Import) {
+        kept.push(expense);
+        continue;
+      }
+      const transaction = {
+        external_id: expense.bankingTransactionId,
+        booking_date: expense.date,
+        value_date: expense.date,
+        amount: -(Number(expense.actual ?? expense.amount) || 0),
+        counterparty: expense.name,
+        remittance: expense.note,
+        account_name: expense.bankingAccount,
+      };
+      const candidates = loanCandidates(data, transaction);
+      if (candidates.length !== 1) {
+        kept.push(expense);
+        continue;
+      }
+      const loan = candidates[0];
+      month.actuals ||= {};
+      month.actuals.loans ||= {};
+      const existing = month.actuals.loans[loan.id] || {};
+      month.actuals.loans[loan.id] = {
+        ...existing,
+        actual: Math.abs(Number(expense.actual ?? expense.amount) || 0),
+        status: "Bezahlt",
+        paymentDate: String(expense.date || ""),
+        bankingProvider: "N26",
+        bankingTransactionId: String(expense.bankingTransactionId),
+        bankingAccount: String(expense.bankingAccount || ""),
+        bankingCounterparty: String(expense.name || ""),
+        bankingMatchedAt: cleanedAt,
+      };
+      matches.push({
+        kind: "loan",
+        month: monthKey,
+        loanId: loan.id,
+        name: loan.name,
+        transactionId: String(expense.bankingTransactionId),
+      });
+    }
+    month.manualExpenses = kept;
+  }
+  if (matches.length) data.updatedAt = cleanedAt;
+  return { data, cleaned: matches.length, matches };
+}

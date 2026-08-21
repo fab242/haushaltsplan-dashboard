@@ -1,0 +1,28 @@
+# Changelog
+
+Alle wichtigen Änderungen dieses Projekts werden in dieser Datei dokumentiert.
+Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
+
+## [Unreleased]
+
+### Hinzugefügt
+
+- Platzhalter für kommende Änderungen.
+
+## [1.0.0] - 2026-08-21
+
+### Hinzugefügt
+
+- Monats- und Jahresplanung mit Plan-/Ist-Werten.
+- PostgreSQL-Speicherung mit SQLite-Rückfallsicherung.
+- N26-, Commerzbank- und PayPal-Abruf über Enable Banking.
+- Automatischer Abgleich von Einnahmen, Fixkosten und Kreditraten.
+- Ausschluss interner N26-Umbuchungen und Aufrundungsregeln.
+- Gmail-Rechnungsimport und lokale Quittungserkennung.
+- Responsive Oberfläche für Desktop und iOS.
+- Home-Assistant-Integration und native Dashboard-Karte.
+- Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
+
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/fab242/haushaltsplan-dashboard/releases/tag/v1.0.0
+
