@@ -5,6 +5,14 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-08-22
+
+### Behoben
+
+- Gleich hohe N26-Ein- und Auszahlungen werden ohne eindeutigen Transferhinweis nicht mehr irrtümlich als interne Umbuchung behandelt.
+- Eine eindeutig passende manuelle Einnahme wird mit der N26-Gutschrift verknüpft, statt als zweite Einnahme importiert zu werden.
+- Bereits doppelt gespeicherte PayPal-/manuelle Einnahmen werden beim nächsten Abgleich zusammengeführt.
+
 ## [1.3.1] - 2026-08-22
 
 ### Behoben
@@ -75,7 +83,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.3...v1.3.0
 [1.2.3]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.2...v1.2.3
