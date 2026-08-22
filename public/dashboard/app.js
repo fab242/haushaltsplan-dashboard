@@ -539,6 +539,29 @@
     };
   }
 
+  function cumulativeActualBalanceThrough(year, monthIndex) {
+    const targetSerial = Number(year) * 12 + Number(monthIndex);
+    const periods = Object.keys(data.months || {})
+      .map((key) => {
+        const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(key);
+        if (!match) return null;
+        const periodYear = Number(match[1]);
+        const periodMonth = Number(match[2]) - 1;
+        return { year: periodYear, month: periodMonth, serial: periodYear * 12 + periodMonth };
+      })
+      .filter((period) => period && period.serial <= targetSerial)
+      .sort((left, right) => left.serial - right.serial);
+    let total = 0;
+    let available = false;
+    for (const period of periods) {
+      const summary = monthModel(period.month, period.year).summary;
+      if (summary.balanceActual === null) continue;
+      total += summary.balanceActual;
+      available = true;
+    }
+    return available ? Math.round(total * 100) / 100 : null;
+  }
+
   async function fetchSeed() {
     const response = await fetch("/dashboard/seed.json", { cache: "no-store" });
     if (!response.ok) throw new Error("Startdaten konnten nicht geladen werden.");
@@ -887,8 +910,7 @@
       ? Number(n26Budget.closingBalance)
       : n26Budget?.available ? Number(n26Budget.balance) : null;
     const previousPeriod = periodAtOffset(Number(data.settings.planYear), ui.month, -1);
-    const previousSummary = monthModel(previousPeriod.month, previousPeriod.year).summary;
-    const carryover = previousSummary.balanceActual;
+    const carryover = cumulativeActualBalanceThrough(previousPeriod.year, previousPeriod.month);
     const plannedClosingBalance = carryover === null ? summary.balancePlan : carryover + summary.balancePlan;
     const actualClosingBalance = carryover === null || summary.balanceActual === null
       ? summary.balanceActual
@@ -960,7 +982,7 @@
         title: `So ist ${MONTHS[ui.month]} geplant`,
         copy: "Einmalige Einnahmen zählen nur, wenn du „Zum Plan addieren“ auswählst.",
         rows: [
-          ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: "Tatsächliches Monatsergebnis des Vormonats" }]),
+          ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: "Fortgeschriebener Stand inklusive früherer Monate" }]),
           { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
           { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
         ],
@@ -974,7 +996,7 @@
         title: `Das ist im ${MONTHS[ui.month]} passiert`,
         copy: "Hier werden auch erhaltene Einmaleinnahmen sichtbar berücksichtigt.",
         rows: [
-          ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: "Tatsächliches Monatsergebnis des Vormonats" }]),
+          ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: "Fortgeschriebener Stand inklusive früherer Monate" }]),
           { label: "Einnahmen erhalten", value: summary.hasActual ? money(summary.incomeActual) : "Noch offen", note: `Regelmäßig ${money(summary.recurringIncomeActual)} · Einmalig ${money(summary.oneOffIncomeActual)}` },
           { label: "Ausgaben bezahlt", value: summary.hasActual ? `− ${money(summary.expenseActual)}` : "Noch offen", note: `Fix ${money(summary.fixedActual)} · Kredite ${money(summary.loanActual)} · Weitere ${money(summary.otherActual)}` },
         ],
