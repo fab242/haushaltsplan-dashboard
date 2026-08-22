@@ -5,6 +5,13 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-08-22
+
+### Behoben
+
+- Der Monatsabruf der N26-Salden verwendet die korrekte URL-Variable und liefert keine HTTP-500-Antwort mehr.
+- Falls die Monatsrekonstruktion fehlschlägt, bleiben die aktuellen N26-Kontostände als Rückfall sichtbar.
+
 ## [1.3.0] - 2026-08-22
 
 ### Hinzugefügt
@@ -68,7 +75,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.3...v1.3.0
 [1.2.3]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.1...v1.2.2

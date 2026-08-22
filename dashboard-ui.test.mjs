@@ -27,6 +27,14 @@ test("Monatsansicht erklärt Plan, tatsächlichen Monat und Bankstand getrennt",
   assert.match(styles, /\.budget-summary-card/);
 });
 
+test("N26-Monatsabruf fällt bei einem Fehler auf den aktuellen Saldo zurück", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  assert.match(app, /fallbackResponse = await fetch\("\/api\/banking\/n26-budget"/);
+  assert.match(server, /year: url\.searchParams\.get\("year"\)/);
+  assert.doesNotMatch(server, /requestUrl\.searchParams/);
+});
+
 test("Bargeldeinnahmen sind grün markiert und aus den Summen ausgeschlossen", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
