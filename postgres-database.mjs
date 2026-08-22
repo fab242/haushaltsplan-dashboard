@@ -644,7 +644,7 @@ export class PostgresDashboardDatabase {
     return { sessions, accounts: accounts.rows, transactions: transactions.rows };
   }
 
-  async n26BudgetBalance() {
+  async n26BudgetBalance({ year = null, month = null } = {}) {
     const result = await this.pool.query(`
       SELECT
         COUNT(*)::int AS account_count,
@@ -655,11 +655,60 @@ export class PostgresDashboardDatabase {
       WHERE LOWER(provider_name) LIKE 'n26%'
     `);
     const row = result.rows[0] || {};
-    return {
+    const budget = {
       available: Number(row.balance_count || 0) > 0,
       balance: Number(row.balance || 0),
       accountCount: Number(row.account_count || 0),
       lastSyncAt: row.last_sync_at || null,
+    };
+    const normalizedYear = Number(year);
+    const normalizedMonth = Number(month);
+    if (!Number.isInteger(normalizedYear) || !Number.isInteger(normalizedMonth)
+      || normalizedYear < 2020 || normalizedYear > 2100 || normalizedMonth < 1 || normalizedMonth > 12) {
+      return budget;
+    }
+
+    const periodStart = `${normalizedYear}-${String(normalizedMonth).padStart(2, "0")}-01`;
+    const following = new Date(Date.UTC(normalizedYear, normalizedMonth, 1));
+    const nextPeriodStart = following.toISOString().slice(0, 10);
+    const movementResult = await this.pool.query(`
+      SELECT
+        COALESCE(SUM(t.amount) FILTER (
+          WHERE COALESCE(t.booking_date, t.value_date) >= $1::date
+            AND COALESCE(t.booking_date, t.value_date) < $2::date
+        ), 0)::float8 AS month_movement,
+        COALESCE(SUM(t.amount) FILTER (
+          WHERE COALESCE(t.booking_date, t.value_date) >= $2::date
+        ), 0)::float8 AS later_movement,
+        COUNT(*) FILTER (
+          WHERE COALESCE(t.booking_date, t.value_date) >= $1::date
+            AND COALESCE(t.booking_date, t.value_date) < $2::date
+        )::int AS month_transaction_count,
+        MIN(COALESCE(t.booking_date, t.value_date))::text AS history_starts_at
+      FROM haushaltsplan_banking_transaction t
+      JOIN haushaltsplan_banking_account a ON a.account_uid = t.account_uid
+      WHERE LOWER(a.provider_name) LIKE 'n26%'
+        AND UPPER(COALESCE(t.status, '')) NOT IN ('PDNG', 'PENDING')
+    `, [periodStart, nextPeriodStart]);
+    const movement = movementResult.rows[0] || {};
+    const monthMovement = Number(movement.month_movement || 0);
+    const laterMovement = Number(movement.later_movement || 0);
+    const closingBalance = Math.round((budget.balance - laterMovement) * 100) / 100;
+    const historyStartsAt = movement.history_starts_at || null;
+    const lastSyncDate = budget.lastSyncAt ? String(budget.lastSyncAt).slice(0, 10) : null;
+    const periodAvailable = budget.available
+      && Boolean(historyStartsAt && historyStartsAt <= periodStart)
+      && Boolean(lastSyncDate && periodStart <= lastSyncDate);
+
+    return {
+      ...budget,
+      period: `${normalizedYear}-${String(normalizedMonth).padStart(2, "0")}`,
+      periodAvailable,
+      openingBalance: periodAvailable ? Math.round((closingBalance - monthMovement) * 100) / 100 : null,
+      closingBalance: periodAvailable ? closingBalance : null,
+      monthMovement,
+      monthTransactionCount: Number(movement.month_transaction_count || 0),
+      historyStartsAt,
     };
   }
 
