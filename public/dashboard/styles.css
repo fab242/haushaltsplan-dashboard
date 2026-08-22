@@ -454,7 +454,7 @@ textarea:focus-visible {
 .data-table tr.is-cash-income .cell-select,
 .cell-select.is-cash {
   border-color: #a9d8bd;
-  background: #e8f7ee;
+  background-color: #e8f7ee;
   color: #17643b;
 }
 
@@ -1101,6 +1101,7 @@ textarea:focus-visible {
 }
 
 .status-select,
+.cell-select,
 .cell-input,
 .field-input,
 .field-select,
@@ -1114,10 +1115,24 @@ textarea:focus-visible {
 }
 
 .status-select,
+.cell-select,
 .cell-input {
   min-width: 92px;
   padding: 7px 8px;
   font-size: 12px;
+}
+
+.cell-select {
+  min-height: 38px;
+  padding-right: 34px;
+  border-radius: 11px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%23173a50' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  color: var(--ink);
+  font-weight: 680;
+  appearance: none;
+  -webkit-appearance: none;
 }
 
 .cell-input[type="number"] {
@@ -1249,6 +1264,7 @@ textarea:focus-visible {
   }
 
   .month-table .status-select,
+  .month-table .cell-select,
   .month-table .cell-input,
   .month-table .cell-input[type="number"] {
     display: block;
@@ -2033,6 +2049,7 @@ body {
 }
 
 .status-select,
+.cell-select,
 .cell-input,
 .field-input,
 .field-select,

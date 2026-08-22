@@ -49,3 +49,12 @@ test("Dashboard reagiert auf die tatsächlich verfügbare Inhaltsbreite", () => 
   assert.match(styles, /@container dashboard-content \(min-width: 1800px\)/);
   assert.match(styles, /grid-template-columns:\s*clamp\(220px, 14vw, 280px\) minmax\(0, 1fr\)/);
 });
+
+test("Typ-Dropdown nutzt das Soft-UI-Design statt des Browser-Standards", () => {
+  const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
+  assert.match(styles, /\.cell-select\s*\{/);
+  assert.match(styles, /appearance:\s*none/);
+  assert.match(styles, /background-image:\s*url\("data:image\/svg\+xml/);
+  assert.match(styles, /min-height:\s*38px/);
+  assert.match(styles, /\.month-table \.cell-select/);
+});

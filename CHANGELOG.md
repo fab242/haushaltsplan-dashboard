@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-08-22
+
+### Geändert
+
+- Das Typ-Dropdown für einmalige Einnahmen verwendet nun dasselbe Soft-UI-Design wie die übrigen Eingabefelder.
+
 ## [1.2.1] - 2026-08-22
 
 ### Geändert
@@ -44,7 +50,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.0.0...v1.1.0
