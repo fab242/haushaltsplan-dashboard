@@ -58,3 +58,15 @@ test("Typ-Dropdown nutzt das Soft-UI-Design statt des Browser-Standards", () => 
   assert.match(styles, /min-height:\s*38px/);
   assert.match(styles, /\.month-table \.cell-select/);
 });
+
+test("Neurendern erhält vertikale und horizontale Listenpositionen", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
+  assert.match(app, /function captureRenderPosition/);
+  assert.match(app, /left:\s*scroller\.scrollLeft/);
+  assert.match(app, /top:\s*scroller\.scrollTop/);
+  assert.match(app, /scroller\.scrollLeft = stored\.left/);
+  assert.match(app, /scroller\.scrollTop = stored\.top/);
+  assert.match(styles, /\.data-table th[\s\S]*background:\s*#e8edf2/);
+  assert.match(styles, /background-clip:\s*padding-box/);
+});

@@ -2062,7 +2062,13 @@ body {
 
 .data-table th {
   border-color: rgba(166, 179, 190, 0.28);
-  background: rgba(255, 255, 255, 0.3);
+  background: #e8edf2;
+  background-clip: padding-box;
+  box-shadow: 0 2px 0 rgba(166, 179, 190, 0.28);
+}
+
+.table-scroll > .data-table thead th {
+  isolation: isolate;
 }
 
 .data-table td {

@@ -1271,7 +1271,38 @@
     return payload;
   }
 
+  function renderPositionKey() {
+    return ui.view === "month" ? `month:${monthKey(ui.month)}` : `${ui.view}:${data.settings.planYear}`;
+  }
+
+  function captureRenderPosition(nextKey) {
+    if (root.dataset.renderPositionKey !== nextKey) return null;
+    return {
+      windowX: window.scrollX,
+      windowY: window.scrollY,
+      scrollers: [...root.querySelectorAll(".table-scroll")].map((scroller) => ({
+        left: scroller.scrollLeft,
+        top: scroller.scrollTop,
+      })),
+    };
+  }
+
+  function restoreRenderPosition(position) {
+    if (!position) return;
+    requestAnimationFrame(() => {
+      root.querySelectorAll(".table-scroll").forEach((scroller, index) => {
+        const stored = position.scrollers[index];
+        if (!stored) return;
+        scroller.scrollLeft = stored.left;
+        scroller.scrollTop = stored.top;
+      });
+      window.scrollTo(position.windowX, position.windowY);
+    });
+  }
+
   function renderShell() {
+    const positionKey = renderPositionKey();
+    const renderPosition = captureRenderPosition(positionKey);
     const page = ui.view === "master" ? renderMaster() : ui.view === "invoices" ? renderInvoices() : ui.view === "banking" ? renderBanking() : ui.view === "month" ? renderMonth() : renderOverview();
     const viewLabel = ui.view === "master" ? "Stammdaten" : ui.view === "invoices" ? "Rechnungs-Posteingang" : ui.view === "banking" ? "Bankkonten" : ui.view === "month" ? `${MONTHS[ui.month]} ${data.settings.planYear}` : `Jahresübersicht ${data.settings.planYear}`;
     root.innerHTML = `<div class="app-shell">
@@ -1303,7 +1334,9 @@
         <main class="content">${page}</main>
       </div>
     </div><input type="file" accept="application/json,.json" hidden data-backup-input /><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" hidden data-receipt-input />${deleteDialogMarkup()}${receiptDialogMarkup()}`;
+    root.dataset.renderPositionKey = positionKey;
     root.querySelectorAll("[data-indeterminate='true']").forEach((input) => { input.indeterminate = true; });
+    restoreRenderPosition(renderPosition);
     if (ui.pendingDelete) requestAnimationFrame(() => root.querySelector('[data-action="cancel-manual-delete"]')?.focus());
     if (ui.receiptDraft) requestAnimationFrame(() => root.querySelector("[data-receipt-field='date']")?.focus());
   }

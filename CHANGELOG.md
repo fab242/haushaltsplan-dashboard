@@ -5,6 +5,13 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-08-22
+
+### Behoben
+
+- Fixierte Tabellenüberschriften sind beim Scrollen blickdicht und überlagern keine Zeilentexte mehr.
+- Vertikale sowie horizontale Listenpositionen bleiben beim Bearbeiten und Neurendern erhalten.
+
 ## [1.2.2] - 2026-08-22
 
 ### Geändert
@@ -50,7 +57,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.3...HEAD
+[1.2.3]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.1.0...v1.2.0

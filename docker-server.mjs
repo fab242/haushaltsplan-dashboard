@@ -24,7 +24,7 @@ const MAX_RECEIPT_BYTES = 30 * 1024 * 1024;
 const AUTH_USER = process.env.DASHBOARD_USER || "";
 const AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
 const AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
-const APP_VERSION = "1.2.2";
+const APP_VERSION = "1.2.3";
 const HOME_ASSISTANT_ORIGIN = (() => {
   try {
     const candidate = new URL(process.env.HOME_ASSISTANT_ORIGIN || "http://192.168.0.127:8123");
