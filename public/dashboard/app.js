@@ -1151,7 +1151,14 @@
       if (!response.ok) throw new Error(result.error || "N26-Budget konnte nicht geladen werden.");
       ui.n26Budget = result;
     } catch {
-      ui.n26Budget = { available: false, balance: null, accountCount: 0, lastSyncAt: null };
+      try {
+        const fallbackResponse = await fetch("/api/banking/n26-budget", { cache: "no-store" });
+        const fallback = await fallbackResponse.json();
+        if (!fallbackResponse.ok) throw new Error("N26-Salden nicht verfügbar");
+        ui.n26Budget = fallback;
+      } catch {
+        ui.n26Budget = { available: false, balance: null, accountCount: 0, lastSyncAt: null };
+      }
     }
   }
 
