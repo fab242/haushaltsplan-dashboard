@@ -213,10 +213,53 @@ test("unbekannte N26-Gutschrift wird als einmalige Einnahme im Buchungsmonat imp
 
 test("interne N26-Gutschrift wird nicht als einmalige Einnahme importiert", () => {
   const result = importUnmatchedN26Income(household(), [
-    transaction({ external_id: "transfer-out", account_uid: "main", account_name: "Hauptkonto", amount: -300 }),
-    transaction({ external_id: "transfer-in", account_uid: "space", account_name: "Haushaltskonto", amount: 300 }),
+    transaction({ external_id: "transfer-out", account_uid: "main", account_name: "Hauptkonto", amount: -300, remittance: "Von Hauptkonto nach Haushaltskonto" }),
+    transaction({ external_id: "transfer-in", account_uid: "space", account_name: "Haushaltskonto", amount: 300, remittance: "Von Hauptkonto nach Haushaltskonto" }),
   ]);
   assert.equal(result.imported, 0);
+});
+
+test("gleicher Betrag auf verschiedenen N26-Konten ist ohne Transferhinweis keine Umbuchung", () => {
+  const result = importUnmatchedN26Income(household(), [
+    transaction({ external_id: "shop", account_uid: "household", account_name: "Haushaltskonto", amount: -50, counterparty: "Supermarkt" }),
+    transaction({ external_id: "deposit", account_uid: "main", account_name: "Hauptkonto", amount: 50, counterparty: "Fabian Herz", remittance: "Auszahlung" }),
+  ]);
+  assert.equal(result.imported, 1);
+  assert.equal(result.data.months["2026-08"].manualIncome[0].bankingTransactionId, "deposit");
+});
+
+test("eindeutige manuelle Einnahme wird mit passender N26-Gutschrift zusammengeführt", () => {
+  const data = household();
+  data.months["2026-08"] = {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} },
+    manualIncome: [{ id: "lightburn", type: "Einmalig", name: "Lightburn 1 Lizenz", date: "2026-08-17", amount: 52, actual: 52, status: "Erhalten" }],
+    manualExpenses: [], notes: "",
+  };
+  const result = importUnmatchedN26Income(data, [transaction({
+    external_id: "paypal-52", booking_date: "2026-08-16", value_date: "2026-08-16",
+    amount: 52, counterparty: "PAYPAL", remittance: "INSTANT TRANSFER",
+  })]);
+  assert.equal(result.imported, 0);
+  assert.equal(result.mergedDuplicateIncome, 1);
+  assert.equal(result.data.months["2026-08"].manualIncome.length, 1);
+  assert.equal(result.data.months["2026-08"].manualIncome[0].name, "Lightburn 1 Lizenz");
+  assert.equal(result.data.months["2026-08"].manualIncome[0].bankingTransactionId, "paypal-52");
+});
+
+test("bereits doppelt gespeicherte PayPal-Einnahme wird nachträglich zusammengeführt", () => {
+  const data = household();
+  data.months["2026-08"] = {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} },
+    manualIncome: [
+      { id: "lightburn", type: "Einmalig", name: "Lightburn 1 Lizenz", date: "2026-08-17", amount: 52, actual: 52, status: "Erhalten" },
+      { id: "n26-income-paypal-52", type: "Einmalig", name: "PAYPAL", date: "2026-08-16", paymentDate: "2026-08-16", amount: 52, actual: 52, status: "Erhalten", bankingProvider: "N26", bankingTransactionId: "paypal-52", bankingAccount: "Hauptkonto" },
+    ],
+    manualExpenses: [], notes: "",
+  };
+  const result = importUnmatchedN26Income(data, [transaction({ external_id: "paypal-52", booking_date: "2026-08-16", value_date: "2026-08-16", amount: 52, counterparty: "PAYPAL" })]);
+  assert.equal(result.mergedDuplicateIncome, 1);
+  assert.equal(result.data.months["2026-08"].manualIncome.length, 1);
+  assert.equal(result.data.months["2026-08"].manualIncome[0].bankingTransactionId, "paypal-52");
 });
 
 test("N26-Aufrundungsregeln werden nicht als Einnahme importiert und rückwirkend entfernt", () => {
@@ -415,6 +458,7 @@ test("interne Umbuchungen zwischen eigenen N26-Konten werden nicht als Ausgabe i
       account_name: "Hauptkonto",
       amount: -300,
       counterparty: "Haushaltskonto",
+      remittance: "Von Hauptkonto nach Haushaltskonto",
     }),
     transaction({
       external_id: "internal-credit",
@@ -424,6 +468,7 @@ test("interne Umbuchungen zwischen eigenen N26-Konten werden nicht als Ausgabe i
       value_date: "2026-08-21",
       amount: 300,
       counterparty: "Hauptkonto",
+      remittance: "Von Hauptkonto nach Haushaltskonto",
     }),
     transaction({
       external_id: "real-expense",

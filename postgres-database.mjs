@@ -732,7 +732,8 @@ export class PostgresDashboardDatabase {
       const manualIncomeResult = importUnmatchedN26Income(incomeResult.data, transactions.rows);
       const matched = fixedResult.matched + loanResult.matched + incomeResult.matched + manualIncomeResult.imported;
       const removedInternalIncome = Number(manualIncomeResult.removedInternalIncome || 0);
-      if (matched || removedInternalIncome) {
+      const mergedDuplicateIncome = Number(manualIncomeResult.mergedDuplicateIncome || 0);
+      if (matched || removedInternalIncome || mergedDuplicateIncome) {
         await client.query(`
           UPDATE haushaltsplan_state
           SET data = $1::jsonb, schema_version = $2, updated_at = CURRENT_TIMESTAMP
@@ -748,6 +749,7 @@ export class PostgresDashboardDatabase {
         incomeMatched: incomeResult.matched,
         manualIncomeImported: manualIncomeResult.imported,
         removedInternalIncome,
+        mergedDuplicateIncome,
       };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
