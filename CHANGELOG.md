@@ -5,6 +5,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.5] - 2026-08-22
+
 ### Behoben
 
 - Der Monatsübertrag verwendet wieder ausschließlich das tatsächliche Haushaltsergebnis des unmittelbar vorherigen Monats.
@@ -102,7 +104,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.4...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.5...HEAD
+[1.3.5]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.4...v1.3.5
 [1.3.4]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.1...v1.3.2
