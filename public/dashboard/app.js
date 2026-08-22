@@ -327,6 +327,10 @@
     ensureMonth(ui.month);
     queueSave();
     renderShell();
+    ui.n26Budget = null;
+    loadN26Budget().then(() => {
+      if (ui.view === "month") renderShell();
+    });
     showToast(`Planjahr ${year} ist geöffnet.`);
   }
 
@@ -877,7 +881,17 @@
     const model = monthModel(ui.month);
     const summary = model.summary;
     const n26Budget = ui.n26Budget;
-    const n26Balance = n26Budget?.available ? Number(n26Budget.balance) : null;
+    const n26PeriodAvailable = Boolean(n26Budget?.periodAvailable);
+    const openingBalance = n26PeriodAvailable ? Number(n26Budget.openingBalance) : null;
+    const n26Balance = n26PeriodAvailable
+      ? Number(n26Budget.closingBalance)
+      : n26Budget?.available ? Number(n26Budget.balance) : null;
+    const plannedClosingBalance = openingBalance === null ? summary.balancePlan : openingBalance + summary.balancePlan;
+    const actualClosingBalance = openingBalance === null || summary.balanceActual === null
+      ? summary.balanceActual
+      : openingBalance + summary.balanceActual;
+    const previousDate = new Date(Date.UTC(Number(data.settings.planYear), ui.month - 1, 1));
+    const previousPeriodLabel = `${MONTHS[previousDate.getUTCMonth()]} ${previousDate.getUTCFullYear()}`;
     const n26AccountLabel = n26Budget === null
       ? "N26-Salden werden geladen …"
       : n26Budget?.available
@@ -944,12 +958,13 @@
         title: `So ist ${MONTHS[ui.month]} geplant`,
         copy: "Einmalige Einnahmen zählen nur, wenn du „Zum Plan addieren“ auswählst.",
         rows: [
+          ...(openingBalance === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(openingBalance), note: "N26-Stand zu Monatsbeginn" }]),
           { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
           { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
         ],
-        totalLabel: "Übrig geplant",
-        totalValue: money(summary.balancePlan),
-        totalNote: "Kein Kontostand",
+        totalLabel: openingBalance === null ? "Übrig geplant" : "Geplanter Kontostand Monatsende",
+        totalValue: money(plannedClosingBalance),
+        totalNote: openingBalance === null ? "Kein Anfangskontostand verfügbar" : "Inklusive Übertrag aus dem Vormonat",
       })}
       ${budgetSummaryCard({
         tone: summary.balanceActual === null ? "" : summary.balanceActual >= 0 ? "is-positive" : "is-alert",
@@ -957,25 +972,30 @@
         title: `Das ist im ${MONTHS[ui.month]} passiert`,
         copy: "Hier werden auch erhaltene Einmaleinnahmen sichtbar berücksichtigt.",
         rows: [
+          ...(openingBalance === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(openingBalance), note: "N26-Stand zu Monatsbeginn" }]),
           { label: "Einnahmen erhalten", value: summary.hasActual ? money(summary.incomeActual) : "Noch offen", note: `Regelmäßig ${money(summary.recurringIncomeActual)} · Einmalig ${money(summary.oneOffIncomeActual)}` },
           { label: "Ausgaben bezahlt", value: summary.hasActual ? `− ${money(summary.expenseActual)}` : "Noch offen", note: `Fix ${money(summary.fixedActual)} · Kredite ${money(summary.loanActual)} · Weitere ${money(summary.otherActual)}` },
         ],
-        totalLabel: "Monatsergebnis",
-        totalValue: summary.balanceActual === null ? "Noch nicht verfügbar" : money(summary.balanceActual),
-        totalNote: "Ohne Anfangskontostand",
+        totalLabel: openingBalance === null ? "Monatsergebnis" : "Rechnerischer Kontostand",
+        totalValue: actualClosingBalance === null ? "Noch nicht verfügbar" : money(actualClosingBalance),
+        totalNote: openingBalance === null ? "Ohne Anfangskontostand" : "Übertrag plus tatsächlicher Monatsverlauf",
       })}
       ${budgetSummaryCard({
         tone: n26Balance === null ? "" : n26Balance >= 0 ? "is-positive" : "is-alert",
         eyebrow: "BANK",
-        title: "Heute auf deinen N26-Konten",
-        copy: "Dieser Wert kommt direkt aus den verbundenen Konten und ist unabhängig vom Monatsplan.",
+        title: n26PeriodAvailable ? `N26-Kontostand für ${MONTHS[ui.month]}` : "Heute auf deinen N26-Konten",
+        copy: n26PeriodAvailable ? "Aus dem Anfangssaldo und allen gespeicherten N26-Buchungen dieses Monats rekonstruiert." : "Dieser Wert kommt direkt aus den verbundenen Konten.",
         rows: [
           { label: "Berücksichtigte Konten", value: String(n26Budget?.accountCount || 0), note: n26AccountLabel },
+          ...(n26PeriodAvailable ? [
+            { label: "Startsaldo", value: money(openingBalance), note: `Übertrag aus ${previousPeriodLabel}` },
+            { label: "Bankbewegungen", value: money(Number(n26Budget.monthMovement || 0)), note: `${n26Budget.monthTransactionCount || 0} gespeicherte N26-Buchungen` },
+          ] : []),
           { label: "Letzter Abgleich", value: n26Budget?.lastSyncAt ? bankingDate(n26Budget.lastSyncAt) : "Noch nicht verfügbar" },
         ],
-        totalLabel: "Aktueller Kontostand",
+        totalLabel: n26PeriodAvailable ? `N26-Stand ${MONTHS[ui.month]}` : "Aktueller Kontostand",
         totalValue: n26Balance === null ? "Nicht verfügbar" : money(n26Balance),
-        totalNote: "N26 inklusive Unterkonten",
+        totalNote: n26PeriodAvailable ? "Inklusive aller N26-Unterkonten" : "N26 inklusive Unterkonten",
       })}
     </section>
     <section class="month-grid-layout">${tileMarkup}</section>`;
@@ -1122,7 +1142,11 @@
 
   async function loadN26Budget() {
     try {
-      const response = await fetch("/api/banking/n26-budget", { cache: "no-store" });
+      const query = new URLSearchParams({
+        year: String(data.settings.planYear),
+        month: String(ui.month + 1),
+      });
+      const response = await fetch(`/api/banking/n26-budget?${query}`, { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "N26-Budget konnte nicht geladen werden.");
       ui.n26Budget = result;
@@ -1850,6 +1874,9 @@
       clearSelections("month-");
       ui.month = Number(button.dataset.month);
       ui.view = "month";
+      renderShell();
+      ui.n26Budget = null;
+      await loadN26Budget();
       renderShell();
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else if (action === "add-manual-income") {
