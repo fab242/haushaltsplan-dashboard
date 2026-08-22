@@ -39,3 +39,13 @@ test("Einmalige Einnahmen werden nur nach ausdrücklicher Auswahl eingeplant", (
   assert.match(app, />Zum Plan addieren</);
   assert.match(app, /type === "Umbuchung"/);
 });
+
+test("Dashboard reagiert auf die tatsächlich verfügbare Inhaltsbreite", () => {
+  const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
+  assert.match(styles, /container-name:\s*dashboard-content/);
+  assert.match(styles, /repeat\(auto-fit, minmax\(min\(100%, 310px\), 1fr\)\)/);
+  assert.match(styles, /@container dashboard-content \(max-width: 1080px\)/);
+  assert.match(styles, /@container dashboard-content \(max-width: 760px\)/);
+  assert.match(styles, /@container dashboard-content \(min-width: 1800px\)/);
+  assert.match(styles, /grid-template-columns:\s*clamp\(220px, 14vw, 280px\) minmax\(0, 1fr\)/);
+});
