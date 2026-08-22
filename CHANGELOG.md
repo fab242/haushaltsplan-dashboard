@@ -5,6 +5,14 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.6] - 2026-08-22
+
+### Geändert
+
+- Der Haushaltsübertrag startet ab August 2026 mit dem manuell bestätigten Wert von -249,50 €.
+- Das Ende Juli eingegangene Gehalt wird weiterhin als Einnahme des Folgemonats behandelt und nicht vom manuellen Startwert abgezogen.
+- Startmonat und Startübertrag lassen sich in den Stammdaten anpassen.
+
 ## [1.3.5] - 2026-08-22
 
 ### Behoben
@@ -104,7 +112,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.5...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.6...HEAD
+[1.3.6]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.5...v1.3.6
 [1.3.5]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.4...v1.3.5
 [1.3.4]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.2...v1.3.3
