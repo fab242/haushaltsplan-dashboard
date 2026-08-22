@@ -86,7 +86,7 @@ textarea:focus-visible {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 252px minmax(0, 1fr);
+  grid-template-columns: clamp(220px, 14vw, 280px) minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -326,9 +326,12 @@ textarea:focus-visible {
 }
 
 .content {
-  width: min(1600px, 100%);
+  width: 100%;
+  max-width: none;
   margin: 0 auto;
-  padding: 34px clamp(18px, 4vw, 54px) 64px;
+  padding: clamp(24px, 2.4vw, 40px) clamp(16px, 2.6vw, 52px) 64px;
+  container-name: dashboard-content;
+  container-type: inline-size;
 }
 
 .page-header {
@@ -533,7 +536,7 @@ textarea:focus-visible {
 
 .budget-summary-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 16px;
   margin-bottom: 22px;
 }
@@ -661,7 +664,7 @@ textarea:focus-visible {
 }
 
 .month-grid-layout {
-  grid-template-columns: minmax(0, 1.65fr) minmax(340px, 0.85fr);
+  grid-template-columns: minmax(0, 1.7fr) minmax(340px, 0.9fr);
   align-items: start;
 }
 
@@ -1651,16 +1654,55 @@ textarea:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .budget-summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container dashboard-content (max-width: 1080px) {
+  .month-grid-layout,
+  .dashboard-grid,
+  .banking-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .month-primary,
+  .month-side-stack {
+    width: 100%;
+  }
+}
+
+@container dashboard-content (max-width: 760px) {
+  .budget-summary-grid,
+  .kpi-grid,
+  .kpi-grid-five {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .budget-summary-card:last-child {
-    grid-column: 1 / -1;
+    grid-column: auto;
   }
 
-  .dashboard-grid {
-    grid-template-columns: 1fr;
+  .page-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .page-actions {
+    width: 100%;
+  }
+}
+
+@container dashboard-content (min-width: 1800px) {
+  .month-grid-layout {
+    grid-template-columns: minmax(0, 2fr) minmax(420px, 0.9fr);
+    gap: clamp(18px, 1.4vw, 28px);
+  }
+
+  .month-primary,
+  .month-side-stack,
+  .stack {
+    gap: clamp(18px, 1.4vw, 28px);
   }
 }
 
