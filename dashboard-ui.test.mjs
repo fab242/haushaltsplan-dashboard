@@ -20,8 +20,11 @@ test("Monatsansicht erklärt Plan, tatsächlichen Monat und Bankstand getrennt",
   assert.match(app, /eyebrow: "BANK"/);
   assert.match(app, /summary\.oneOffIncomeActual/);
   assert.match(app, /Übertrag aus/);
-  assert.match(app, /Geplanter Kontostand Monatsende/);
-  assert.match(app, /Rechnerischer Kontostand/);
+  assert.match(app, /Tatsächliches Monatsergebnis des Vormonats/);
+  assert.match(app, /Übrig geplant inklusive Übertrag/);
+  assert.match(app, /Ergebnis inklusive Übertrag/);
+  assert.match(app, /Bank-Startsaldo/);
+  assert.doesNotMatch(app, /N26-Stand zu Monatsbeginn/);
   assert.match(app, /monthTransactionCount/);
   assert.match(styles, /\.budget-summary-grid/);
   assert.match(styles, /\.budget-summary-card/);
