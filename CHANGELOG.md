@@ -5,6 +5,11 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Behoben
+
+- Der Monatsübertrag verwendet wieder ausschließlich das tatsächliche Haushaltsergebnis des unmittelbar vorherigen Monats.
+- Frühere Monate werden nicht zusätzlich kumuliert; interne N26-Umbuchungen bleiben weiterhin aus Einnahmen und Ausgaben ausgeschlossen.
+
 ## [1.3.4] - 2026-08-22
 
 ### Behoben
