@@ -407,10 +407,15 @@ function internalN26TransferIds(transactions) {
     .filter(hasInternalN26TransferText)
     .map((transaction) => String(transaction.external_id || ""))
     .filter(Boolean));
-  for (const debit of booked.filter((transaction) => Number(transaction.amount) < 0 && String(transaction.account_uid || ""))) {
+  const pairedTransferHint = (transaction) => /\bgesendet mit n26\b/i.test(`${transaction.counterparty || ""} ${transaction.remittance || ""}`);
+  for (const debit of booked.filter((transaction) => Number(transaction.amount) < 0
+    && String(transaction.account_uid || "")
+    && pairedTransferHint(transaction))) {
     const debitDay = transactionDay(debit);
     const counterpart = credits.find((credit) => String(credit.account_uid) !== String(debit.account_uid)
       && !usedCreditIds.has(String(credit.external_id || ""))
+      && pairedTransferHint(credit)
+      && text(credit.counterparty) === text(debit.counterparty)
       && cents(credit.amount) === cents(debit.amount)
       && Math.abs(transactionDay(credit) - debitDay) <= 2);
     if (counterpart) {
@@ -426,6 +431,7 @@ export function importUnmatchedN26Income(source, transactions, importedAt = new 
   const data = structuredClone(source);
   const internalTransferTransactionIds = internalN26TransferIds(transactions);
   let removedInternalIncome = 0;
+  let mergedDuplicateIncome = 0;
   for (const month of Object.values(data.months || {})) {
     month.manualIncome = (month.manualIncome || []).filter((entry) => {
       const importedByN26 = String(entry.bankingProvider || "").toUpperCase() === "N26"
@@ -435,6 +441,31 @@ export function importUnmatchedN26Income(source, transactions, importedAt = new 
       if (remove) removedInternalIncome += 1;
       return !remove;
     });
+    const removedIds = new Set();
+    for (const imported of month.manualIncome.filter((entry) => /^n26$/i.test(String(entry.bankingProvider || ""))
+      && entry.bankingTransactionId)) {
+      const importedDay = Date.parse(`${String(imported.date || imported.paymentDate || "")}T00:00:00Z`) / 86_400_000;
+      const candidates = month.manualIncome.filter((entry) => entry !== imported
+        && !entry.bankingTransactionId
+        && !/^n26$/i.test(String(entry.bankingProvider || ""))
+        && cents(entry.actual ?? entry.amount) === cents(imported.actual ?? imported.amount)
+        && Number.isFinite(importedDay)
+        && Math.abs((Date.parse(`${String(entry.date || entry.paymentDate || "")}T00:00:00Z`) / 86_400_000) - importedDay) <= 2);
+      if (candidates.length !== 1) continue;
+      Object.assign(candidates[0], {
+        paymentDate: imported.paymentDate || imported.date || candidates[0].paymentDate || "",
+        actual: Number(imported.actual ?? imported.amount),
+        status: "Erhalten",
+        bankingProvider: "N26",
+        bankingTransactionId: imported.bankingTransactionId,
+        bankingAccount: imported.bankingAccount || imported.account || "",
+        bankingCounterparty: imported.bankingCounterparty || imported.name || "",
+        importedAt: imported.importedAt || importedAt,
+      });
+      removedIds.add(imported.id);
+      mergedDuplicateIncome += 1;
+    }
+    if (removedIds.size) month.manualIncome = month.manualIncome.filter((entry) => !removedIds.has(entry.id));
   }
   const usedTransactionIds = existingUsedTransactionIds(data);
   const matches = [];
@@ -448,6 +479,28 @@ export function importUnmatchedN26Income(source, transactions, importedAt = new 
     const month = ensureMonth(data, monthKey);
     const amount = Number(transaction.amount);
     const name = expenseName(transaction).replace(/^N26-Ausgabe$/, "N26-Einnahme");
+    const transactionDayValue = transactionDay(transaction);
+    const manualCandidates = month.manualIncome.filter((entry) => !entry.bankingTransactionId
+      && !/^n26$/i.test(String(entry.bankingProvider || ""))
+      && cents(entry.actual ?? entry.amount) === cents(amount)
+      && Number.isFinite(transactionDayValue)
+      && Math.abs((Date.parse(`${String(entry.date || entry.paymentDate || "")}T00:00:00Z`) / 86_400_000) - transactionDayValue) <= 2);
+    if (manualCandidates.length === 1) {
+      Object.assign(manualCandidates[0], {
+        paymentDate: date,
+        actual: amount,
+        status: "Erhalten",
+        bankingProvider: "N26",
+        bankingTransactionId: externalId,
+        bankingAccount: String(transaction.account_name || ""),
+        bankingCounterparty: String(transaction.counterparty || ""),
+        importedAt,
+      });
+      usedTransactionIds.add(externalId);
+      mergedDuplicateIncome += 1;
+      matches.push({ kind: "linkedManualIncome", month: monthKey, name: manualCandidates[0].name, amount, date, transactionId: externalId });
+      continue;
+    }
     month.manualIncome.push({
       id: `n26-income-${externalId}`,
       type: "Einmalig",
@@ -468,8 +521,8 @@ export function importUnmatchedN26Income(source, transactions, importedAt = new 
     usedTransactionIds.add(externalId);
     matches.push({ kind: "manualIncome", month: monthKey, name, amount, date, transactionId: externalId });
   }
-  if (matches.length || removedInternalIncome) data.updatedAt = importedAt;
-  return { data, imported: matches.length, matched: matches.length, matches, removedInternalIncome };
+  if (matches.length || removedInternalIncome || mergedDuplicateIncome) data.updatedAt = importedAt;
+  return { data, imported: matches.filter((match) => match.kind === "manualIncome").length, matched: matches.length, matches, removedInternalIncome, mergedDuplicateIncome };
 }
 
 function fixedCostTextExclusionIds(data, transactions, targetYear, monthKey) {
