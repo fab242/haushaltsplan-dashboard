@@ -33,6 +33,7 @@
   let pendingFixedScheduleMigration = false;
   let pendingLoanBankMatchMigration = false;
   let pendingIncomeBankMatchMigration = false;
+  let pendingCarryoverBaselineMigration = false;
   const today = new Date();
   function loadMasterSectionState() {
     try {
@@ -212,6 +213,15 @@
     candidate.settings.quarterMonths ||= [3, 6, 9, 12];
     candidate.settings.serverAddress ||= "192.168.0.83";
     candidate.settings.serverPort ||= 7777;
+    const carryoverBaseline = candidate.settings.carryoverBaseline;
+    if (!carryoverBaseline
+      || !/^(20\\d{2})-(0[1-9]|1[0-2])$/.test(String(carryoverBaseline.period || ""))
+      || num(carryoverBaseline.amount) === null) {
+      candidate.settings.carryoverBaseline = { period: "2026-08", amount: -249.50 };
+      pendingCarryoverBaselineMigration = true;
+    } else {
+      candidate.settings.carryoverBaseline = { period: carryoverBaseline.period, amount: num(carryoverBaseline.amount) };
+    }
     const storedTileOrder = Array.isArray(candidate.settings.monthTileOrder) ? candidate.settings.monthTileOrder : [];
     candidate.settings.monthTileOrder = [
       ...new Set(storedTileOrder.filter((id) => MOVABLE_MONTH_TILE_IDS.includes(id))),
@@ -537,6 +547,26 @@
       incomeActual: months.some((item) => item.hasActual) ? sum(months.map((item) => item.incomeActual)) : null,
       expenseActual: months.some((item) => item.hasActual) ? sum(months.map((item) => item.expenseActual)) : null,
     };
+  }
+
+  function carryoverForMonth(year, monthIndex) {
+    const baseline = data.settings.carryoverBaseline;
+    const match = /^(20\\d{2})-(0[1-9]|1[0-2])$/.exec(String(baseline?.period || ""));
+    const amount = num(baseline?.amount);
+    if (!match || amount === null) return null;
+    const baselineYear = Number(match[1]);
+    const baselineMonth = Number(match[2]) - 1;
+    const baselineSerial = baselineYear * 12 + baselineMonth;
+    const targetSerial = Number(year) * 12 + Number(monthIndex);
+    if (targetSerial < baselineSerial) return null;
+    let total = amount;
+    for (let serial = baselineSerial; serial < targetSerial; serial += 1) {
+      const periodYear = Math.floor(serial / 12);
+      const periodMonth = ((serial % 12) + 12) % 12;
+      const result = monthModel(periodMonth, periodYear).summary.balanceActual;
+      if (result !== null) total += result;
+    }
+    return Math.round(total * 100) / 100;
   }
 
   async function fetchSeed() {
@@ -886,9 +916,9 @@
     const n26Balance = n26PeriodAvailable
       ? Number(n26Budget.closingBalance)
       : n26Budget?.available ? Number(n26Budget.balance) : null;
+    const selectedPeriod = periodAtOffset(Number(data.settings.planYear), ui.month, 0);
     const previousPeriod = periodAtOffset(Number(data.settings.planYear), ui.month, -1);
-    const previousSummary = monthModel(previousPeriod.month, previousPeriod.year).summary;
-    const carryover = previousSummary.balanceActual;
+    const carryover = carryoverForMonth(selectedPeriod.year, selectedPeriod.month);
     const plannedClosingBalance = carryover === null ? summary.balancePlan : carryover + summary.balancePlan;
     const actualClosingBalance = carryover === null || summary.balanceActual === null
       ? summary.balanceActual
@@ -960,13 +990,13 @@
         title: `So ist ${MONTHS[ui.month]} geplant`,
         copy: "Einmalige Einnahmen zählen nur, wenn du „Zum Plan addieren“ auswählst.",
         rows: [
-          ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: "Tatsächliches Monatsergebnis des Vormonats" }]),
+          ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: `Manueller Startwert ab ${data.settings.carryoverBaseline.period}` }]),
           { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
           { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
         ],
         totalLabel: carryover === null ? "Übrig geplant" : "Übrig geplant inklusive Übertrag",
         totalValue: money(plannedClosingBalance),
-        totalNote: carryover === null ? "Kein Vormonatsergebnis verfügbar" : "Vormonatsergebnis plus aktueller Monatsplan",
+        totalNote: carryover === null ? "Vor dem manuellen Startwert" : "Startwert plus aktueller Monatsplan",
       })}
       ${budgetSummaryCard({
         tone: actualClosingBalance === null ? "" : actualClosingBalance >= 0 ? "is-positive" : "is-alert",
@@ -974,13 +1004,13 @@
         title: `Das ist im ${MONTHS[ui.month]} passiert`,
         copy: "Hier werden auch erhaltene Einmaleinnahmen sichtbar berücksichtigt.",
         rows: [
-          ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: "Tatsächliches Monatsergebnis des Vormonats" }]),
+          ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: `Manueller Startwert ab ${data.settings.carryoverBaseline.period}` }]),
           { label: "Einnahmen erhalten", value: summary.hasActual ? money(summary.incomeActual) : "Noch offen", note: `Regelmäßig ${money(summary.recurringIncomeActual)} · Einmalig ${money(summary.oneOffIncomeActual)}` },
           { label: "Ausgaben bezahlt", value: summary.hasActual ? `− ${money(summary.expenseActual)}` : "Noch offen", note: `Fix ${money(summary.fixedActual)} · Kredite ${money(summary.loanActual)} · Weitere ${money(summary.otherActual)}` },
         ],
         totalLabel: carryover === null ? "Monatsergebnis" : "Ergebnis inklusive Übertrag",
         totalValue: actualClosingBalance === null ? "Noch nicht verfügbar" : money(actualClosingBalance),
-        totalNote: carryover === null ? "Ohne Vormonatsergebnis" : "Vormonatsergebnis plus tatsächlicher Monatsverlauf",
+        totalNote: carryover === null ? "Vor dem manuellen Startwert" : "Startwert plus tatsächlicher Monatsverlauf",
       })}
       ${budgetSummaryCard({
         tone: n26Balance === null ? "" : n26Balance >= 0 ? "is-positive" : "is-alert",
@@ -1049,6 +1079,8 @@
         <label class="field-label">Planjahr<input class="field-input" type="number" min="2020" max="2100" value="${data.settings.planYear}" data-plan-year /></label>
         <label class="field-label">Server-Adresse<input class="field-input" value="${escapeHtml(data.settings.serverAddress)}" data-setting="serverAddress" /></label>
         <label class="field-label">Dashboard-Port<input class="field-input" type="number" value="${data.settings.serverPort}" data-setting="serverPort" data-type="number" /></label>
+        <label class="field-label">Startmonat Übertrag<input class="field-input" type="month" min="2020-01" max="2100-12" value="${escapeHtml(data.settings.carryoverBaseline.period)}" data-carryover-field="period" /></label>
+        <label class="field-label">Startübertrag<input class="field-input" type="number" step="0.01" inputmode="decimal" value="${escapeHtml(data.settings.carryoverBaseline.amount)}" data-carryover-field="amount" data-type="number" /></label>
       </div><div class="notice" style="margin-top:14px">Tipp: Aktiviere die Auswahlkästchen in einer Tabelle, um mehrere Zeilen gemeinsam zu bearbeiten.</div></div></section>
       <details class="master-section" data-master-section="categories"${sectionOpen("categories")}><summary>Kategorien<span>${data.categories.length}</span></summary><div class="master-section-body"><p class="panel-copy" style="margin:0 0 14px">Diese Kategorien stehen in den Monatsausgaben als Dropdown zur Verfügung.</p><div class="table-scroll"><table class="data-table master-table category-master-table"><thead><tr><th>Kategorie</th><th></th></tr></thead><tbody>${categoryRows}</tbody></table></div><div class="button-row" style="margin-top:14px"><button class="button button-soft" data-action="add-category">+ Kategorie</button></div></div></details>
       ${section("Konten", "accounts", ["Konto", "Anbieter", "Bankbezeichnung", "IBAN", "Kontotyp", "Saldo", "Verwendung"], accountRows, "Konto", data.accounts.length)}
@@ -2055,7 +2087,9 @@
       renderShell();
       return;
     }
-    if (target.matches("[data-setting]")) {
+    if (target.matches("[data-carryover-field]")) {
+      data.settings.carryoverBaseline[target.dataset.carryoverField] = target.dataset.type === "number" ? num(target.value) : target.value;
+    } else if (target.matches("[data-setting]")) {
       data.settings[target.dataset.setting] = target.dataset.type === "number" ? num(target.value) : target.value;
     } else if (target.matches("[data-category-index]")) {
       if (renameCategory(Number(target.dataset.categoryIndex), target.value)) queueSave();
@@ -2097,6 +2131,8 @@
     }
     if (target.matches("[data-month-notes]")) {
       ensureMonth(ui.month).notes = target.value;
+    } else if (target.matches("[data-carryover-field]")) {
+      data.settings.carryoverBaseline[target.dataset.carryoverField] = target.dataset.type === "number" ? num(target.value) : target.value;
     } else if (target.matches("[data-setting]")) {
       data.settings[target.dataset.setting] = target.dataset.type === "number" ? num(target.value) : target.value;
     } else if (target.matches("[data-master-collection]")) {
@@ -2185,6 +2221,8 @@
       pendingLoanBankMatchMigration = false;
       const incomeBankMatchesMigrated = pendingIncomeBankMatchMigration;
       pendingIncomeBankMatchMigration = false;
+      const carryoverBaselineMigrated = pendingCarryoverBaselineMigration;
+      pendingCarryoverBaselineMigration = false;
       const currentYear = today.getFullYear();
       const currentMonthStorageKey = `${currentYear}-${pad(today.getMonth() + 1)}`;
       const needsCurrentPeriodSave = Number(data.settings.planYear) !== currentYear || !data.months[currentMonthStorageKey];
@@ -2205,9 +2243,10 @@
           history.replaceState({}, "", "/dashboard/");
         });
       }
-      if (migrated || categoriesMigrated || incomeTimingMigrated || budgetAccountsRemoved || fixedSchedulesMigrated || loanBankMatchesMigrated || incomeBankMatchesMigrated || needsCurrentPeriodSave) {
+      if (migrated || categoriesMigrated || incomeTimingMigrated || budgetAccountsRemoved || fixedSchedulesMigrated || loanBankMatchesMigrated || incomeBankMatchesMigrated || carryoverBaselineMigrated || needsCurrentPeriodSave) {
         queueSave();
-        if (incomeBankMatchesMigrated) showToast("Regelmäßige Einnahmen wurden um ein separates N26-Buchungstextfeld erweitert.");
+        if (carryoverBaselineMigrated) showToast("Startübertrag für August 2026 wurde auf −249,50 € gesetzt.");
+        else if (incomeBankMatchesMigrated) showToast("Regelmäßige Einnahmen wurden um ein separates N26-Buchungstextfeld erweitert.");
         else if (loanBankMatchesMigrated) showToast("Kredit-Buchungstexte wurden aus dem bisherigen Hinweisfeld übernommen.");
         else if (fixedSchedulesMigrated) showToast("Fixkostenintervalle wurden ergänzt. Bitte Fälligkeitsmonate der jährlichen Posten prüfen.");
         else if (migrated) showToast(`${migrated} vorhandene Einmalposten wurden in die Monatsansichten übernommen.`);
