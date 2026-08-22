@@ -20,7 +20,8 @@ test("Monatsansicht erklärt Plan, tatsächlichen Monat und Bankstand getrennt",
   assert.match(app, /eyebrow: "BANK"/);
   assert.match(app, /summary\.oneOffIncomeActual/);
   assert.match(app, /Übertrag aus/);
-  assert.match(app, /Tatsächliches Monatsergebnis des Vormonats/);
+  assert.match(app, /function cumulativeActualBalanceThrough/);
+  assert.match(app, /Fortgeschriebener Stand inklusive früherer Monate/);
   assert.match(app, /Übrig geplant inklusive Übertrag/);
   assert.match(app, /Ergebnis inklusive Übertrag/);
   assert.match(app, /Bank-Startsaldo/);
