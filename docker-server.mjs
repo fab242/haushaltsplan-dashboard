@@ -24,7 +24,7 @@ const MAX_RECEIPT_BYTES = 30 * 1024 * 1024;
 const AUTH_USER = process.env.DASHBOARD_USER || "";
 const AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
 const AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
-const APP_VERSION = "1.2.3";
+const APP_VERSION = "1.3.0";
 const HOME_ASSISTANT_ORIGIN = (() => {
   try {
     const candidate = new URL(process.env.HOME_ASSISTANT_ORIGIN || "http://192.168.0.127:8123");
@@ -280,7 +280,10 @@ async function handleRequest(request, response) {
   }
 
   if (pathname === "/api/banking/n26-budget" && request.method === "GET") {
-    sendJson(response, 200, await database.n26BudgetBalance());
+    sendJson(response, 200, await database.n26BudgetBalance({
+      year: requestUrl.searchParams.get("year"),
+      month: requestUrl.searchParams.get("month"),
+    }));
     return;
   }
 
