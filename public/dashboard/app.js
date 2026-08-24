@@ -920,9 +920,16 @@
     const previousPeriod = periodAtOffset(Number(data.settings.planYear), ui.month, -1);
     const carryover = carryoverForMonth(selectedPeriod.year, selectedPeriod.month);
     const plannedClosingBalance = carryover === null ? summary.balancePlan : carryover + summary.balancePlan;
-    const actualClosingBalance = carryover === null || summary.balanceActual === null
+    const calculatedActualClosingBalance = carryover === null || summary.balanceActual === null
       ? summary.balanceActual
       : carryover + summary.balanceActual;
+    const actualClosingBalance = n26Balance ?? calculatedActualClosingBalance;
+    const bankReconciliationDifference = n26PeriodAvailable && summary.balanceActual !== null
+      ? Math.round((n26Balance - (bankOpeningBalance + summary.balanceActual)) * 100) / 100
+      : null;
+    const n26Accounts = Array.isArray(n26Budget?.accounts)
+      ? n26Budget.accounts.filter((account) => Math.abs(Number(account.balance || 0)) >= 0.005)
+      : [];
     const previousPeriodLabel = `${MONTHS[previousPeriod.month]} ${previousPeriod.year}`;
     const n26AccountLabel = n26Budget === null
       ? "N26-Salden werden geladen …"
@@ -1007,10 +1014,15 @@
           ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: `Manueller Startwert ab ${data.settings.carryoverBaseline.period}` }]),
           { label: "Einnahmen erhalten", value: summary.hasActual ? money(summary.incomeActual) : "Noch offen", note: `Regelmäßig ${money(summary.recurringIncomeActual)} · Einmalig ${money(summary.oneOffIncomeActual)}` },
           { label: "Ausgaben bezahlt", value: summary.hasActual ? `− ${money(summary.expenseActual)}` : "Noch offen", note: `Fix ${money(summary.fixedActual)} · Kredite ${money(summary.loanActual)} · Weitere ${money(summary.otherActual)}` },
+          ...(bankReconciliationDifference === null || Math.abs(bankReconciliationDifference) < 0.005 ? [] : [{
+            label: "Noch nicht im Haushaltsplan zugeordnet",
+            value: money(bankReconciliationDifference),
+            note: "Differenz zwischen erfassten Planposten und allen N26-Buchungen",
+          }]),
         ],
         totalLabel: carryover === null ? "Monatsergebnis" : "Ergebnis inklusive Übertrag",
         totalValue: actualClosingBalance === null ? "Noch nicht verfügbar" : money(actualClosingBalance),
-        totalNote: carryover === null ? "Vor dem manuellen Startwert" : "Startwert plus tatsächlicher Monatsverlauf",
+        totalNote: n26Balance !== null ? "Entspricht dem N26-Monatsendstand" : carryover === null ? "Vor dem manuellen Startwert" : "Startwert plus tatsächlicher Monatsverlauf",
       })}
       ${budgetSummaryCard({
         tone: n26Balance === null ? "" : n26Balance >= 0 ? "is-positive" : "is-alert",
@@ -1019,6 +1031,7 @@
         copy: n26PeriodAvailable ? "Aus dem Anfangssaldo und allen gespeicherten N26-Buchungen dieses Monats rekonstruiert." : "Dieser Wert kommt direkt aus den verbundenen Konten.",
         rows: [
           { label: "Berücksichtigte Konten", value: String(n26Budget?.accountCount || 0), note: n26AccountLabel },
+          ...n26Accounts.map((account) => ({ label: account.name || "N26-Konto", value: money(account.balance), note: "Kontostand" })),
           ...(n26PeriodAvailable ? [
             { label: "Bank-Startsaldo", value: money(bankOpeningBalance), note: `Rekonstruierter N26-Stand am 01.${pad(ui.month + 1)}.` },
             { label: "Bankbewegungen", value: money(Number(n26Budget.monthMovement || 0)), note: `${n26Budget.monthTransactionCount || 0} gespeicherte N26-Buchungen` },
