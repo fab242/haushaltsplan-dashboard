@@ -24,6 +24,10 @@ test("Monatsansicht erklärt Plan, tatsächlichen Monat und Bankstand getrennt",
   assert.match(app, /Manueller Startwert ab/);
   assert.match(app, /data-carryover-field="period"/);
   assert.match(app, /data-carryover-field="amount"/);
+  assert.match(app, /const actualClosingBalance = n26Balance \?\?/);
+  assert.match(app, /Noch nicht im Haushaltsplan zugeordnet/);
+  assert.match(app, /n26Accounts\.map/);
+  assert.match(app, /Entspricht dem N26-Monatsendstand/);
   assert.doesNotMatch(app, /function cumulativeActualBalanceThrough/);
   assert.match(app, /Übrig geplant inklusive Übertrag/);
   assert.match(app, /Ergebnis inklusive Übertrag/);

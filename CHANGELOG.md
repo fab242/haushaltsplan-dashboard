@@ -5,6 +5,18 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.7] - 2026-08-24
+
+### Geändert
+
+- Der tatsächliche Monatsabschluss entspricht jetzt dem rekonstruierten N26-Monatsendstand.
+- Eine eigene Zeile weist noch nicht zugeordnete Bankbewegungen aus.
+- Die N26-Kachel listet alle Konten und Unterkonten mit einem Saldo ungleich 0 Euro einzeln auf.
+
+### Behoben
+
+- Der manuelle Startmonat wird wieder korrekt erkannt.
+
 ## [1.3.6] - 2026-08-22
 
 ### Geändert
@@ -112,7 +124,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.6...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.7...HEAD
+[1.3.7]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.6...v1.3.7
 [1.3.6]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.5...v1.3.6
 [1.3.5]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.4...v1.3.5
 [1.3.4]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.3...v1.3.4

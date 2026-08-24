@@ -660,7 +660,24 @@ export class PostgresDashboardDatabase {
       balance: Number(row.balance || 0),
       accountCount: Number(row.account_count || 0),
       lastSyncAt: row.last_sync_at || null,
+      accounts: [],
     };
+    const currentAccountsResult = await this.pool.query(`
+      SELECT
+        account_uid,
+        COALESCE(NULLIF(custom_name, ''), display_name) AS name,
+        balance::float8 AS balance
+      FROM haushaltsplan_banking_account
+      WHERE LOWER(provider_name) LIKE 'n26%'
+        AND balance IS NOT NULL
+        AND ABS(balance) >= 0.005
+      ORDER BY ABS(balance) DESC, COALESCE(NULLIF(custom_name, ''), display_name)
+    `);
+    budget.accounts = currentAccountsResult.rows.map((account) => ({
+      accountUid: account.account_uid,
+      name: account.name || "N26-Konto",
+      balance: Number(account.balance || 0),
+    }));
     const normalizedYear = Number(year);
     const normalizedMonth = Number(month);
     if (!Number.isInteger(normalizedYear) || !Number.isInteger(normalizedMonth)
@@ -700,12 +717,39 @@ export class PostgresDashboardDatabase {
       && Boolean(historyStartsAt && historyStartsAt <= periodStart)
       && Boolean(lastSyncDate && periodStart <= lastSyncDate);
 
+    const periodAccountsResult = await this.pool.query(`
+      SELECT
+        a.account_uid,
+        COALESCE(NULLIF(a.custom_name, ''), a.display_name) AS name,
+        ROUND((COALESCE(a.balance, 0) - COALESCE(SUM(t.amount) FILTER (
+          WHERE COALESCE(t.booking_date, t.value_date) >= $1::date
+            AND UPPER(COALESCE(t.status, '')) NOT IN ('PDNG', 'PENDING')
+        ), 0))::numeric, 2)::float8 AS balance
+      FROM haushaltsplan_banking_account a
+      LEFT JOIN haushaltsplan_banking_transaction t ON t.account_uid = a.account_uid
+      WHERE LOWER(a.provider_name) LIKE 'n26%'
+      GROUP BY a.account_uid, a.custom_name, a.display_name, a.balance
+      HAVING ABS(COALESCE(a.balance, 0) - COALESCE(SUM(t.amount) FILTER (
+        WHERE COALESCE(t.booking_date, t.value_date) >= $1::date
+          AND UPPER(COALESCE(t.status, '')) NOT IN ('PDNG', 'PENDING')
+      ), 0)) >= 0.005
+      ORDER BY ABS(COALESCE(a.balance, 0) - COALESCE(SUM(t.amount) FILTER (
+        WHERE COALESCE(t.booking_date, t.value_date) >= $1::date
+          AND UPPER(COALESCE(t.status, '')) NOT IN ('PDNG', 'PENDING')
+      ), 0)) DESC, COALESCE(NULLIF(a.custom_name, ''), a.display_name)
+    `, [nextPeriodStart]);
+
     return {
       ...budget,
       period: `${normalizedYear}-${String(normalizedMonth).padStart(2, "0")}`,
       periodAvailable,
       openingBalance: periodAvailable ? Math.round((closingBalance - monthMovement) * 100) / 100 : null,
       closingBalance: periodAvailable ? closingBalance : null,
+      accounts: periodAvailable ? periodAccountsResult.rows.map((account) => ({
+        accountUid: account.account_uid,
+        name: account.name || "N26-Konto",
+        balance: Number(account.balance || 0),
+      })) : budget.accounts,
       monthMovement,
       monthTransactionCount: Number(movement.month_transaction_count || 0),
       historyStartsAt,
