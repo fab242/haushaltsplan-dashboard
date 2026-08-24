@@ -8,7 +8,10 @@ test("N26-Budget summiert ausschließlich N26-Konten und Unterkonten", async () 
     pool: {
       async query(sql) {
         query = sql;
-        return { rows: [{ account_count: 7, balance_count: 7, balance: "335.13", last_sync_at: "2026-08-21T08:00:00.000Z" }] };
+        if (/COUNT\(\*\)::int AS account_count/.test(sql)) {
+          return { rows: [{ account_count: 7, balance_count: 7, balance: "335.13", last_sync_at: "2026-08-21T08:00:00.000Z" }] };
+        }
+        return { rows: [{ account_uid: "main", name: "Hauptkonto", balance: 335.13 }] };
       },
     },
   });
@@ -21,12 +24,17 @@ test("N26-Budget summiert ausschließlich N26-Konten und Unterkonten", async () 
     balance: 335.13,
     accountCount: 7,
     lastSyncAt: "2026-08-21T08:00:00.000Z",
+    accounts: [{ accountUid: "main", name: "Hauptkonto", balance: 335.13 }],
   });
 });
 
 test("N26-Budget meldet fehlende Salden ausdrücklich", async () => {
   const database = new PostgresDashboardDatabase({
-    pool: { async query() { return { rows: [{ account_count: 0, balance_count: 0, balance: 0, last_sync_at: null }] }; } },
+    pool: { async query(sql) {
+      return /COUNT\(\*\)::int AS account_count/.test(sql)
+        ? { rows: [{ account_count: 0, balance_count: 0, balance: 0, last_sync_at: null }] }
+        : { rows: [] };
+    } },
   });
 
   assert.deepEqual(await database.n26BudgetBalance(), {
@@ -34,6 +42,7 @@ test("N26-Budget meldet fehlende Salden ausdrücklich", async () => {
     balance: 0,
     accountCount: 0,
     lastSyncAt: null,
+    accounts: [],
   });
 });
 
@@ -46,6 +55,8 @@ test("N26-Budget rekonstruiert Monatsanfang und Monatsende aus dem aktuellen Sal
         if (/COUNT\(\*\)::int AS account_count/.test(sql)) {
           return { rows: [{ account_count: 7, balance_count: 7, balance: -110.78, last_sync_at: "2026-08-21T16:07:00.000Z" }] };
         }
+        if (/SELECT\s+account_uid,/.test(sql)) return { rows: [{ account_uid: "main", name: "Hauptkonto", balance: -110.78 }] };
+        if (/GROUP BY a\.account_uid/.test(sql)) return { rows: [{ account_uid: "main", name: "Hauptkonto", balance: -110.78 }] };
         return { rows: [{
           month_movement: 921.05,
           later_movement: 0,
@@ -58,12 +69,14 @@ test("N26-Budget rekonstruiert Monatsanfang und Monatsende aus dem aktuellen Sal
 
   const result = await database.n26BudgetBalance({ year: 2026, month: 8 });
 
-  assert.deepEqual(calls[1].parameters, ["2026-08-01", "2026-09-01"]);
+  const movementCall = calls.find((call) => Array.isArray(call.parameters) && call.parameters.length === 2);
+  assert.deepEqual(movementCall.parameters, ["2026-08-01", "2026-09-01"]);
   assert.equal(result.periodAvailable, true);
   assert.equal(result.openingBalance, -1031.83);
   assert.equal(result.closingBalance, -110.78);
   assert.equal(result.monthMovement, 921.05);
   assert.equal(result.monthTransactionCount, 42);
+  assert.deepEqual(result.accounts, [{ accountUid: "main", name: "Hauptkonto", balance: -110.78 }]);
 });
 
 test("Bankübersicht lädt ohne Begrenzung alle gespeicherten Umsätze", async () => {
