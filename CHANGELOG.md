@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.11] - 2026-08-26
+
+### Behoben
+
+- Die Prüfungen decken die feste Desktop-Navigation und die variable Seitenleistenbreite ab.
+
 ## [1.3.10] - 2026-08-26
 
 ### Behoben
