@@ -13,8 +13,6 @@ COPY database.mjs ./
 COPY postgres-database.mjs ./
 COPY receipt-ocr.mjs ./
 COPY gmail-invoices.mjs ./
-COPY home-assistant-summary.mjs ./
-COPY home-assistant-events.mjs ./
 COPY enable-banking.mjs ./
 COPY bank-reconciliation.mjs ./
 COPY fixed-cost-schedule.mjs ./
