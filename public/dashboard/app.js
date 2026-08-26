@@ -1114,9 +1114,6 @@
     const previousPeriod = periodAtOffset(Number(data.settings.planYear), ui.month, -1);
     const carryover = carryoverForMonth(selectedPeriod.year, selectedPeriod.month);
     const plannedClosingBalance = carryover === null ? summary.balancePlan : carryover + summary.balancePlan;
-    const recordedNet = summary.hasActual
-      ? Math.round((Number(summary.incomeActual || 0) - Number(summary.expenseActual || 0)) * 100) / 100
-      : null;
     const reconciledN26Movement = reconciledN26MovementForCalendarMonth(selectedPeriod.key);
     const bankReconciliationDifference = n26PeriodAvailable
       ? Math.round((Number(n26Budget.monthMovement || 0) - reconciledN26Movement) * 100) / 100
@@ -1235,34 +1232,6 @@
         totalNote: n26Balance === null
           ? "Planrechnung mangels N26-Kontostand."
           : `Aktueller N26-Stand ${money(n26Balance)} + noch erwartete Einnahmen ${money(remainingForecastIncome)} − noch erwartete Ausgaben ${money(remainingForecastExpenses)}.`, 
-      })}
-      ${budgetSummaryCard({
-        tone: recordedNet === null ? "" : recordedNet >= 0 ? "is-positive" : "is-alert",
-        eyebrow: "ERFASST",
-        title: `Erfasste Buchungen – ${MONTHS[ui.month]}`,
-        copy: "Nur die Buchungen, die im Haushaltsplan gespeichert wurden. Kein Kontostand.",
-        rows: [
-          { label: "Einnahmen erhalten", value: summary.hasActual ? money(summary.incomeActual) : "Noch offen", note: `Regelmäßig ${money(summary.recurringIncomeActual)} · Einmalig ${money(summary.oneOffIncomeActual)}` },
-          { label: "Ausgaben bezahlt", value: summary.hasActual ? `− ${money(summary.expenseActual)}` : "Noch offen", note: `Fix ${money(summary.fixedActual)} · Kredite ${money(summary.loanActual)} · Weitere ${money(summary.otherActual)}` },
-          ...(hasOpenN26Transactions ? [{
-            label: "N26-Abgleich offen",
-            value: `${openN26Transactions.length} ${openN26Transactions.length === 1 ? "Buchung" : "Buchungen"}`,
-            note: "Nur Buchungen, die noch nicht als Ausgabe, Fixkosten oder Kreditrate gespeichert sind.",
-            action: "show-unassigned-n26",
-            actionLabel: "Buchungen anzeigen",
-            actionTone: "alert",
-          }] : [{
-            label: "N26-Abgleich",
-            value: "Erledigt",
-            note: "Keine offenen N26-Buchungen in diesem Monat.",
-            action: "show-unassigned-n26",
-            actionLabel: "Buchungen anzeigen",
-            actionTone: "success",
-          }]),
-        ],
-        totalLabel: "Netto erfasst",
-        totalValue: recordedNet === null ? "Noch nicht verfügbar" : money(recordedNet),
-        totalNote: "Einnahmen minus Ausgaben. Den tatsächlichen Kontostand zeigt ausschließlich die N26-Kachel.",
       })}
       ${budgetSummaryCard({
         tone: n26Balance === null ? "" : n26Balance >= 0 ? "is-positive" : "is-alert",
