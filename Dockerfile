@@ -1,7 +1,7 @@
 FROM node:24-bookworm-slim
 
 LABEL net.unraid.docker.webui="http://[IP]:[PORT:7777]/" \
-      net.unraid.docker.icon="http://[IP]:[PORT:7777]/favicon.svg"
+      net.unraid.docker.icon="http://192.168.0.83:7777/favicon.svg"
 
 WORKDIR /app
 
