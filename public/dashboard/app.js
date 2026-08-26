@@ -586,8 +586,9 @@
     for (let serial = baselineSerial; serial < targetSerial; serial += 1) {
       const periodYear = Math.floor(serial / 12);
       const periodMonth = ((serial % 12) + 12) % 12;
-      const result = monthModel(periodMonth, periodYear).summary.balanceActual;
-      if (result !== null) total += result;
+      const summary = monthModel(periodMonth, periodYear).summary;
+      const result = summary.balanceActual ?? summary.balancePlan;
+      total += result;
     }
     return Math.round(total * 100) / 100;
   }
@@ -1091,7 +1092,7 @@
         title: `Geplantes Budget ${MONTHS[ui.month]}`,
         copy: "Gehalt vom Ende des Vormonats steht im Budgetmonat bereit. Das ist keine Kontostandanzeige.",
         rows: [
-          ...(carryover === null ? [] : [{ label: "Budget-Startsaldo", value: money(carryover), note: `Festgelegt ab ${data.settings.carryoverBaseline.period}` }]),
+          ...(carryover === null ? [] : [{ label: "Budget-Startsaldo", value: money(carryover), note: `Fortlaufend ab ${data.settings.carryoverBaseline.period}` }]),
           { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
           { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
         ],
