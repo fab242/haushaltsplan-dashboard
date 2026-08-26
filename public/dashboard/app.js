@@ -1133,7 +1133,10 @@
     const hasOpenN26Transactions = Array.isArray(openN26Transactions) && openN26Transactions.length > 0;
     const forecastN26Adjustment = hasOpenN26Transactions ? (bankReconciliationDifference ?? 0) : 0;
     const remainingForecastIncome = Math.max(0, Number(forecast.income || 0) - Number(summary.incomeActual || 0));
-    const remainingForecastExpenses = Math.max(0, Number(forecast.expenses || 0) - Number(summary.expenseActual || 0));
+    const remainingFixedExpenses = sum(model.fixed.filter((item) => !item.paymentDate).map((item) => item.plan));
+    const remainingLoanExpenses = sum(model.loans.filter((item) => !item.paymentDate).map((item) => item.plan));
+    const remainingOtherExpenses = Math.max(0, Number(forecast.estimatedOther || 0) - Number(summary.otherActual || 0));
+    const remainingForecastExpenses = Math.round((remainingFixedExpenses + remainingLoanExpenses + remainingOtherExpenses) * 100) / 100;
     const forecastClosingBalance = n26Balance === null
       ? (carryover === null ? forecast.balance : carryover + forecast.balance) + forecastN26Adjustment
       : Math.round((n26Balance + remainingForecastIncome - remainingForecastExpenses + forecastN26Adjustment) * 100) / 100;
@@ -1221,6 +1224,9 @@
           { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Plan ${money(summary.incomePlan)} · bereits erfasst ${money(summary.incomeActual)}` },
           { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.comparisonMonthCount ? `Ø aus ${forecast.comparisonMonthCount} Vormonaten` : "Planwert, weil noch keine Vergleichsmonate vorhanden sind" },
           { label: "Gesamtausgaben prognostiziert", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
+          ...(remainingFixedExpenses > 0 ? [{ label: "Noch offene Fixkosten", value: `− ${money(remainingFixedExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
+          ...(remainingLoanExpenses > 0 ? [{ label: "Noch offene Kreditraten", value: `− ${money(remainingLoanExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
+          ...(remainingOtherExpenses > 0 ? [{ label: "Noch erwartete weitere Ausgaben", value: `− ${money(remainingOtherExpenses)}`, note: "Schätzung abzüglich bereits erfasster weiterer Ausgaben." }] : []),
           ...(hasOpenN26Transactions && Math.abs(forecastN26Adjustment) >= 0.005 ? [{
             label: "Offene N26-Buchungen",
             value: money(forecastN26Adjustment),
