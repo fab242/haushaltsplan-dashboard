@@ -944,6 +944,11 @@
     return ids;
   }
 
+  function isInternalN26Transfer(transaction) {
+    const value = `${String(transaction.counterparty || "")} ${String(transaction.remittance || "")}`;
+    return /\b(?:\d+\s*x\s*)?aufrundungsregel\b|\beinkommensverteiler\b|\bvon\s+.+\s+nach\s+.+\b/i.test(value);
+  }
+
   function unassignedN26TransactionsForMonth() {
     const period = `${data.settings.planYear}-${pad(ui.month + 1)}`;
     const assigned = assignedN26TransactionIds();
@@ -953,6 +958,7 @@
         && Number(transaction.amount) < 0
         && date.startsWith(period)
         && !/PEND|PDNG|INFO|CANC|RJCT|REJECT|REVOK/i.test(String(transaction.status || ""))
+        && !isInternalN26Transfer(transaction)
         && !assigned.has(String(transaction.external_id || ""));
     });
   }

@@ -36,6 +36,8 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /Noch nicht zugeordnete N26-Buchungen/);
   assert.match(app, /assign-unassigned-n26/);
   assert.match(app, /N26-Buchung wurde als bezahlte Ausgabe übernommen/);
+  assert.match(app, /isInternalN26Transfer/);
+  assert.match(app, /von\\s\+\.\+\\s\+nach/);
   assert.match(app, /Prognose Monatsende/);
   assert.match(app, /Ergebnis inklusive Übertrag/);
   assert.match(app, /Bank-Startsaldo/);
