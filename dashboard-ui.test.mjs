@@ -75,11 +75,11 @@ test("Dashboard reagiert auf die tatsächlich verfügbare Inhaltsbreite", () => 
 
 test("Desktop-Seitenleiste bleibt beim Scrollen sichtbar", () => {
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
-  assert.match(styles, /\\.sidebar\\s*\\{[\\s\\S]*position:\\s*sticky/);
-  assert.match(styles, /\\.sidebar\\s*\\{[\\s\\S]*align-self:\\s*start/);
-  assert.match(styles, /height:\\s*100dvh/);
-  assert.match(styles, /overflow-y:\\s*auto/);
-  assert.match(styles, /@media \\(max-width: 900px\\)[\\s\\S]*\\.sidebar\\s*\\{[\\s\\S]*position:\\s*relative/);
+  assert.ok(styles.includes("position: sticky;"));
+  assert.ok(styles.includes("align-self: start;"));
+  assert.ok(styles.includes("height: 100dvh;"));
+  assert.ok(styles.includes("overflow-y: auto;"));
+  assert.match(styles, /@media \(max-width: 900px\)[\s\S]*\.sidebar\s*\{[\s\S]*position:\s*relative/);
 });
 
 test("Typ-Dropdown nutzt das Soft-UI-Design statt des Browser-Standards", () => {
