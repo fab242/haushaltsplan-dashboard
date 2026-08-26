@@ -662,6 +662,22 @@
     saveTimer = setTimeout(saveNow, 420);
   }
 
+  async function saveN26Assignments() {
+    clearTimeout(saveTimer);
+    data.updatedAt = new Date().toISOString();
+    setSaveState("saving", "Übernahme wird gespeichert …");
+    const response = await fetch("/api/data", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.saved !== true) {
+      throw new Error(result.error || "Die Übernahme konnte nicht in PostgreSQL gespeichert werden.");
+    }
+    setSaveState("saved", "In PostgreSQL gespeichert");
+  }
+
   function showToast(message) {
     let toast = document.querySelector(".toast");
     if (!toast) {
@@ -1999,12 +2015,24 @@
       if (!transaction || !row) return;
       const name = row.querySelector('[data-unassigned-n26-field="name"]')?.value.trim();
       const category = row.querySelector('[data-unassigned-n26-field="category"]')?.value || "Sonstiges";
-      if (!assignUnassignedN26Transaction(transaction, { name, category })) return;
-      queueSave();
-      ui.unassignedN26Transactions = unassignedN26TransactionsForMonth();
-      renderShell();
-      showToast("N26-Buchung wurde als bezahlte Ausgabe übernommen.");
+      const snapshot = structuredClone(data);
+      if (!assignUnassignedN26Transaction(transaction, { name, category })) {
+        showToast("Diese Buchung ist bereits übernommen.");
+        return;
+      }
+      button.disabled = true;
+      try {
+        await saveN26Assignments();
+        ui.unassignedN26Transactions = unassignedN26TransactionsForMonth();
+        renderShell();
+        showToast("N26-Buchung wurde dauerhaft als bezahlte Ausgabe übernommen.");
+      } catch (error) {
+        data = snapshot;
+        renderShell();
+        showToast(error.message || "Die Buchung wurde nicht gespeichert.");
+      }
     } else if (action === "assign-all-unassigned-n26") {
+      const snapshot = structuredClone(data);
       let assigned = 0;
       for (const transaction of [...(ui.unassignedN26Transactions || [])]) {
         const row = root.querySelector(`[data-unassigned-n26-row="${CSS.escape(String(transaction.external_id || ""))}"]`);
@@ -2012,11 +2040,21 @@
         const category = row?.querySelector('[data-unassigned-n26-field="category"]')?.value || n26CategoryFor(transaction);
         if (assignUnassignedN26Transaction(transaction, { name, category })) assigned += 1;
       }
-      if (!assigned) return;
-      queueSave();
-      ui.unassignedN26Transactions = unassignedN26TransactionsForMonth();
-      renderShell();
-      showToast(`${assigned} N26-Buchungen wurden übernommen.`);
+      if (!assigned) {
+        showToast("Diese Buchungen sind bereits übernommen.");
+        return;
+      }
+      button.disabled = true;
+      try {
+        await saveN26Assignments();
+        ui.unassignedN26Transactions = unassignedN26TransactionsForMonth();
+        renderShell();
+        showToast(`${assigned} N26-Buchungen wurden dauerhaft übernommen.`);
+      } catch (error) {
+        data = snapshot;
+        renderShell();
+        showToast(error.message || "Die Buchungen wurden nicht gespeichert.");
+      }
     } else if (action === "sync-n26-fixed") {
       button.disabled = true;
       showToast(`N26-Umsätze für ${MONTHS[ui.month]} werden abgeglichen …`);
