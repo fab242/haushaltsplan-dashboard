@@ -97,6 +97,7 @@ fi
 
 echo ""
 echo "Haushaltsplan ist gestartet: http://192.168.0.83:7777"
-echo "Version: 1.0.0"
+VERSION="$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -n 1)"
+echo "Version: ${VERSION:-unbekannt}"
 echo "PostgreSQL-Datenbank: $(sed -n 's/^PGDATABASE=//p' .env | tail -n 1) auf $PGHOST_VALUE"
 echo "Eine vorhandene SQLite-Datenbank wurde beim ersten Start kopiert und bleibt unter $SCRIPT_DIR/data/household.sqlite als Sicherung erhalten."
