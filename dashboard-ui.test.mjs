@@ -36,6 +36,8 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /Planüberschuss im Budget/);
   assert.match(app, /reconciledN26MovementForCalendarMonth/);
   assert.match(app, /actionTone: "alert"/);
+  assert.match(app, /actionTone: "success"/);
+  assert.match(app, /forecastN26Adjustment/);
   assert.match(app, /show-unassigned-n26/);
   assert.match(app, /Noch nicht zugeordnete N26-Buchungen/);
   assert.match(app, /assign-unassigned-n26/);
@@ -59,6 +61,7 @@ test("N26-Monatsabruf fällt bei einem Fehler auf den aktuellen Saldo zurück", 
   const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
   assert.match(app, /fallbackResponse = await fetch\("\/api\/banking\/n26-budget"/);
   assert.match(server, /year: url\.searchParams\.get\("year"\)/);
+  assert.match(server, /__APP_VERSION__/);
   assert.doesNotMatch(server, /requestUrl\.searchParams/);
 });
 

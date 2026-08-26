@@ -685,7 +685,7 @@
   function budgetSummaryCard({ tone = "", eyebrow, title, copy, rows = [], totalLabel, totalValue, totalNote = "" }) {
     return `<article class="budget-summary-card ${tone}">
       <header class="budget-summary-header"><span>${escapeHtml(eyebrow)}</span><h2>${escapeHtml(title)}</h2><p>${escapeHtml(copy)}</p></header>
-      <div class="budget-summary-rows">${rows.map((row) => `<div class="budget-summary-row"><div><strong>${escapeHtml(row.label)}</strong>${row.note ? `<span>${escapeHtml(row.note)}</span>` : ""}${row.action ? `<button class="button ${row.actionTone === "alert" ? "button-danger" : "button-soft"} summary-action" data-action="${escapeHtml(row.action)}">${escapeHtml(row.actionLabel || "Anzeigen")}</button>` : ""}</div><b>${escapeHtml(row.value)}</b></div>`).join("")}</div>
+      <div class="budget-summary-rows">${rows.map((row) => `<div class="budget-summary-row"><div><strong>${escapeHtml(row.label)}</strong>${row.note ? `<span>${escapeHtml(row.note)}</span>` : ""}${row.action ? `<button class="button ${row.actionTone === "alert" ? "button-danger" : row.actionTone === "success" ? "button-cash" : "button-soft"} summary-action" data-action="${escapeHtml(row.action)}">${escapeHtml(row.actionLabel || "Anzeigen")}</button>` : ""}</div><b>${escapeHtml(row.value)}</b></div>`).join("")}</div>
       <div class="budget-summary-total"><div><span>${escapeHtml(totalLabel)}</span>${totalNote ? `<small>${escapeHtml(totalNote)}</small>` : ""}</div><strong>${escapeHtml(totalValue)}</strong></div>
     </article>`;
   }
@@ -1061,7 +1061,8 @@
       : [];
     const previousPeriodLabel = `${MONTHS[previousPeriod.month]} ${previousPeriod.year}`;
     const forecast = forecastForMonth(ui.month);
-    const forecastClosingBalance = carryover === null ? forecast.balance : carryover + forecast.balance;
+    const forecastN26Adjustment = bankReconciliationDifference ?? 0;
+    const forecastClosingBalance = (carryover === null ? forecast.balance : carryover + forecast.balance) + forecastN26Adjustment;
     const n26AccountLabel = n26Budget === null
       ? "N26-Salden werden geladen …"
       : n26Budget?.available
@@ -1142,18 +1143,19 @@
         title: `Prognose Monatsende – ${MONTHS[ui.month]}`,
         copy: "Schätzt variable Ausgaben aus tatsächlich erfassten Vormonaten; Fixkosten und Kredite kommen aus dem Monatsplan.",
         rows: [
-          { label: "Vergleichsmonate", value: String(forecast.comparisonMonthCount), note: forecast.comparisonMonthCount ? `Ø weitere Ausgaben ${money(forecast.averageOtherActual)}` : "Noch keine erfassten Vormonate – Planwert wird verwendet" },
-          { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.remainingOther > 0 ? `Davon voraussichtlich noch ${money(forecast.remainingOther)}` : "Bisherige Ausgaben decken die Schätzung bereits ab" },
+          ...(carryover === null ? [] : [{ label: "Budget-Startsaldo", value: money(carryover), note: `Fortlaufend ab ${data.settings.carryoverBaseline.period}` }]),
+          { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Plan ${money(summary.incomePlan)} · bereits erfasst ${money(summary.incomeActual)}` },
+          { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.comparisonMonthCount ? `Ø aus ${forecast.comparisonMonthCount} Vormonaten` : "Planwert, weil noch keine Vergleichsmonate vorhanden sind" },
           { label: "Gesamtausgaben prognostiziert", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
           ...(bankReconciliationDifference === null || Math.abs(bankReconciliationDifference) < 0.005 ? [] : [{
-            label: "N26 noch nicht zugeordnet",
+            label: "Offene N26-Buchungen",
             value: money(bankReconciliationDifference),
-            note: "Nicht in die Prognose eingerechnet, bis die Buchungen zugeordnet sind",
+            note: "In die Prognose eingerechnet",
           }]),
         ],
-        totalLabel: carryover === null ? "Voraussichtlicher Monatsstand" : "Voraussichtlicher Stand inkl. Übertrag",
+        totalLabel: carryover === null ? "Voraussichtlicher Budgetstand" : "Voraussichtlicher Budgetstand",
         totalValue: money(forecastClosingBalance),
-        totalNote: "Prognose, kein tatsächlicher Kontostand",
+        totalNote: "Startsaldo + Einnahmen − Ausgaben einschließlich offener N26-Buchungen",
       })}
       ${budgetSummaryCard({
         tone: actualClosingBalance === null ? "" : actualClosingBalance >= 0 ? "is-positive" : "is-alert",
@@ -1164,7 +1166,14 @@
           ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: `Manueller Startwert ab ${data.settings.carryoverBaseline.period}` }]),
           { label: "Einnahmen erhalten", value: summary.hasActual ? money(summary.incomeActual) : "Noch offen", note: `Regelmäßig ${money(summary.recurringIncomeActual)} · Einmalig ${money(summary.oneOffIncomeActual)}` },
           { label: "Ausgaben bezahlt", value: summary.hasActual ? `− ${money(summary.expenseActual)}` : "Noch offen", note: `Fix ${money(summary.fixedActual)} · Kredite ${money(summary.loanActual)} · Weitere ${money(summary.otherActual)}` },
-          ...(bankReconciliationDifference === null || Math.abs(bankReconciliationDifference) < 0.005 ? [] : [{
+          ...(bankReconciliationDifference === null ? [] : Math.abs(bankReconciliationDifference) < 0.005 ? [{
+            label: "N26-Abgleich",
+            value: "Erledigt",
+            note: "Alle N26-Buchungen dieses Monats sind zugeordnet",
+            action: "show-unassigned-n26",
+            actionLabel: "Buchungen anzeigen",
+            actionTone: "success",
+          }] : [{
             label: "N26-Abgleich offen",
             value: money(bankReconciliationDifference),
             note: "Diese N26-Buchungen sind im Bankstand enthalten, aber noch nicht im Haushaltsplan zugeordnet",

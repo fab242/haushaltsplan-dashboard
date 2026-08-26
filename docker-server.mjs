@@ -1,7 +1,7 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, stat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateDashboardData } from "./database.mjs";
@@ -22,7 +22,7 @@ const MAX_RECEIPT_BYTES = 30 * 1024 * 1024;
 const AUTH_USER = process.env.DASHBOARD_USER || "";
 const AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
 const AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
-const APP_VERSION = "1.3.29";
+const APP_VERSION = "1.3.30";
 const MIME_TYPES = new Map([
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
@@ -134,6 +134,16 @@ async function readRequestBuffer(request, maximumBytes) {
 async function serveFile(response, file) {
   const details = await stat(file);
   if (!details.isFile()) return false;
+  if (path.basename(file) === "index.html") {
+    const body = (await readFile(file, "utf8")).replaceAll("__APP_VERSION__", APP_VERSION);
+    response.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Length": Buffer.byteLength(body),
+      "Cache-Control": "no-store, max-age=0",
+    });
+    response.end(body);
+    return true;
+  }
   response.writeHead(200, {
     "Content-Type": MIME_TYPES.get(path.extname(file).toLowerCase()) || "application/octet-stream",
     "Content-Length": details.size,
