@@ -86,16 +86,18 @@ textarea:focus-visible {
 
 .app-shell {
   display: grid;
-  grid-template-columns: clamp(220px, 14vw, 280px) minmax(0, 1fr);
+  --sidebar-width: clamp(220px, 14vw, 280px);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100vh;
 }
 
 .sidebar {
-  position: sticky;
+  position: fixed;
+  z-index: 20;
   top: 0;
-  align-self: start;
+  left: 0;
   display: flex;
-  width: 100%;
+  width: var(--sidebar-width);
   height: 100vh;
   height: 100dvh;
   max-height: 100vh;
@@ -300,6 +302,7 @@ textarea:focus-visible {
 }
 
 .app-main {
+  grid-column: 2;
   min-width: 0;
 }
 
@@ -1748,12 +1751,18 @@ textarea:focus-visible {
   .sidebar {
     position: relative;
     top: auto;
+    left: auto;
+    width: auto;
     align-self: stretch;
     height: auto;
     max-height: none;
     overflow-y: visible;
     scrollbar-gutter: auto;
     padding: 16px;
+  }
+
+  .app-main {
+    grid-column: auto;
   }
 
   .brand {
