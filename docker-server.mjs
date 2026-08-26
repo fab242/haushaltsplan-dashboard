@@ -13,6 +13,7 @@ import { EnableBankingConnector } from "./enable-banking.mjs";
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_ROOT = path.join(APP_ROOT, "public", "dashboard");
 const SEED_FILE = path.join(PUBLIC_ROOT, "seed.json");
+const PACKAGE_FILE = path.join(APP_ROOT, "package.json");
 const SQLITE_DATABASE_FILE = path.resolve(process.env.SQLITE_DATABASE_FILE || process.env.DATABASE_FILE || path.join(APP_ROOT, "data", "household.sqlite"));
 const LEGACY_JSON_FILE = path.resolve(process.env.LEGACY_JSON_FILE || path.join(APP_ROOT, "data", "household.json"));
 const PORT = Number(process.env.PORT) || 7777;
@@ -22,7 +23,7 @@ const MAX_RECEIPT_BYTES = 30 * 1024 * 1024;
 const AUTH_USER = process.env.DASHBOARD_USER || "";
 const AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
 const AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
-const APP_VERSION = "1.3.39";
+const APP_VERSION = String(JSON.parse(await readFile(PACKAGE_FILE, "utf8")).version || "unbekannt");
 const MIME_TYPES = new Map([
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
