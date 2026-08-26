@@ -23,7 +23,7 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /summary\.oneOffIncomeActual/);
   assert.match(app, /Übertrag aus/);
   assert.match(app, /function carryoverForMonth/);
-  assert.match(app, /Budget-Startsaldo/);
+  assert.match(app, /Einmaliger Startsaldo/);
   assert.match(app, /summary\.balanceActual \?\? summary\.balancePlan/);
   assert.match(app, /Einmaliger Startsaldo/);
   assert.match(app, /Tatsächlicher Übertrag aus/);
