@@ -573,11 +573,12 @@
 
   function carryoverForMonth(year, monthIndex) {
     const baseline = data.settings.carryoverBaseline;
-    const match = /^(20\\d{2})-(0[1-9]|1[0-2])$/.exec(String(baseline?.period || ""));
+    const [baselineYearText, baselineMonthText, ...extra] = String(baseline?.period || "").split("-");
+    const baselineYear = Number(baselineYearText);
+    const baselineMonth = Number(baselineMonthText) - 1;
     const amount = num(baseline?.amount);
-    if (!match || amount === null) return null;
-    const baselineYear = Number(match[1]);
-    const baselineMonth = Number(match[2]) - 1;
+    if (extra.length || !Number.isInteger(baselineYear) || !Number.isInteger(baselineMonth)
+      || baselineMonth < 0 || baselineMonth > 11 || amount === null) return null;
     const baselineSerial = baselineYear * 12 + baselineMonth;
     const targetSerial = Number(year) * 12 + Number(monthIndex);
     if (targetSerial < baselineSerial) return null;
@@ -1090,11 +1091,11 @@
         title: `Geplantes Budget ${MONTHS[ui.month]}`,
         copy: "Gehalt vom Ende des Vormonats steht im Budgetmonat bereit. Das ist keine Kontostandanzeige.",
         rows: [
-          ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: `Manueller Startwert ab ${data.settings.carryoverBaseline.period}` }]),
+          ...(carryover === null ? [] : [{ label: "Budget-Startsaldo", value: money(carryover), note: `Festgelegt ab ${data.settings.carryoverBaseline.period}` }]),
           { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
           { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
         ],
-        totalLabel: carryover === null ? "Planüberschuss im Budget" : "Planüberschuss inklusive Übertrag",
+        totalLabel: carryover === null ? "Planüberschuss im Budget" : "Voraussichtlicher Budgetstand",
         totalValue: money(plannedClosingBalance),
         totalNote: carryover === null ? "Einnahmen minus geplante Ausgaben. Den echten Kontostand zeigt N26-Bankstand." : "Manueller Startwert plus Budgetplanung",
       })}
