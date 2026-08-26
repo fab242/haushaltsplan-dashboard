@@ -33,7 +33,10 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /const actualClosingBalance = n26Balance \?\?/);
   assert.match(app, /N26-Abgleich offen/);
   assert.match(app, /n26Accounts\.map/);
-  assert.match(app, /Erfasstes Ergebnis inklusive Übertrag/);
+  assert.match(app, /Erfasste Buchungen/);
+  assert.match(app, /Netto erfasst/);
+  assert.match(app, /const recordedNet = summary\.hasActual/);
+  assert.doesNotMatch(app, /Abweichung zum N26-Bankstand/);
   assert.doesNotMatch(app, /function cumulativeActualBalanceThrough/);
   assert.match(app, /Geplanter Monatsendstand/);
   assert.match(app, /reconciledN26MovementForCalendarMonth/);
