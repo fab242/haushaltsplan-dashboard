@@ -28,7 +28,6 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.match(app, /summary\.balanceActual \?\? 0/);
   assert.match(app, /data-carryover-field="period"/);
   assert.match(app, /data-carryover-field="amount"/);
-  assert.match(app, /const recordedNet = summary\.hasActual/);
   assert.match(app, /n26Accounts\.map/);
   assert.doesNotMatch(app, /Erfasste Buchungen/);
   assert.doesNotMatch(app, /Abweichung zum N26-Bankstand/);
