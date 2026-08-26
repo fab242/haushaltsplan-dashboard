@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.9] - 2026-08-26
+
+### Behoben
+
+- Die Desktop-Navigation ist nun fest positioniert und bleibt beim Scrollen sichtbar.
+
 ## [1.3.8] - 2026-08-26
 
 ### Geändert
