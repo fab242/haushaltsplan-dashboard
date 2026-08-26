@@ -5,6 +5,16 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.13] - 2026-08-26
+
+### Geändert
+
+- Kacheln lassen sich über die Überschrift ein- und ausklappen.
+
+### Entfernt
+
+- Die Home-Assistant-Anbindung einschließlich API, Einbettungsfreigabe und Konfiguration.
+
 ## [1.3.12] - 2026-08-26
 
 ### Behoben
