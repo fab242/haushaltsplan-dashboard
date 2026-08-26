@@ -588,7 +588,8 @@
       const periodYear = Math.floor(serial / 12);
       const periodMonth = ((serial % 12) + 12) % 12;
       const summary = monthModel(periodMonth, periodYear).summary;
-      const result = summary.balanceActual ?? summary.balancePlan;
+      // Nur tatsächlich gebuchte Werte werden übertragen; offene Planposten bleiben im Ursprungsmonat.
+      const result = summary.balanceActual ?? 0;
       total += result;
     }
     return Math.round(total * 100) / 100;
@@ -1102,6 +1103,12 @@
       ? n26Budget.accounts.filter((account) => Math.abs(Number(account.balance || 0)) >= 0.005)
       : [];
     const previousPeriodLabel = `${MONTHS[previousPeriod.month]} ${previousPeriod.year}`;
+    const baselinePeriod = String(data.settings.carryoverBaseline?.period || "");
+    const isBaselineMonth = selectedPeriod.key === baselinePeriod;
+    const carryoverLabel = isBaselineMonth ? "Einmaliger Startsaldo" : `Tatsächlicher Übertrag aus ${previousPeriodLabel}`;
+    const carryoverNote = isBaselineMonth
+      ? `Nur für ${MONTHS[selectedPeriod.month]} ${selectedPeriod.year} gesetzt`
+      : "Nur gebuchte Ist-Werte; Gehalt vom Monatsende wird im folgenden Budgetmonat gezählt.";
     const forecast = forecastForMonth(ui.month);
     const forecastN26Adjustment = bankReconciliationDifference ?? 0;
     const forecastClosingBalance = (carryover === null ? forecast.balance : carryover + forecast.balance) + forecastN26Adjustment;
@@ -1171,13 +1178,13 @@
         title: `Geplantes Budget ${MONTHS[ui.month]}`,
         copy: "Gehalt vom Ende des Vormonats steht im Budgetmonat bereit. Das ist keine Kontostandanzeige.",
         rows: [
-          ...(carryover === null ? [] : [{ label: "Budget-Startsaldo", value: money(carryover), note: `Fortlaufend ab ${data.settings.carryoverBaseline.period}` }]),
+          ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
           { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
           { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
         ],
         totalLabel: carryover === null ? "Planüberschuss im Budget" : "Voraussichtlicher Budgetstand",
         totalValue: money(plannedClosingBalance),
-        totalNote: carryover === null ? "Einnahmen minus geplante Ausgaben. Den echten Kontostand zeigt N26-Bankstand." : "Manueller Startwert plus Budgetplanung",
+        totalNote: carryover === null ? "Einnahmen minus geplante Ausgaben. Den echten Kontostand zeigt N26-Bankstand." : isBaselineMonth ? "Einmaliger Startsaldo plus Budgetplanung" : "Tatsächlicher Übertrag aus dem Vormonat plus Budgetplanung",
       })}
       ${budgetSummaryCard({
         tone: forecastClosingBalance >= 0 ? "is-positive" : "is-alert",
@@ -1185,7 +1192,7 @@
         title: `Prognose Monatsende – ${MONTHS[ui.month]}`,
         copy: "Schätzt variable Ausgaben aus tatsächlich erfassten Vormonaten; Fixkosten und Kredite kommen aus dem Monatsplan.",
         rows: [
-          ...(carryover === null ? [] : [{ label: "Budget-Startsaldo", value: money(carryover), note: `Fortlaufend ab ${data.settings.carryoverBaseline.period}` }]),
+          ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
           { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Plan ${money(summary.incomePlan)} · bereits erfasst ${money(summary.incomeActual)}` },
           { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.comparisonMonthCount ? `Ø aus ${forecast.comparisonMonthCount} Vormonaten` : "Planwert, weil noch keine Vergleichsmonate vorhanden sind" },
           { label: "Gesamtausgaben prognostiziert", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
