@@ -70,7 +70,7 @@ test("Dashboard reagiert auf die tatsächlich verfügbare Inhaltsbreite", () => 
   assert.match(styles, /@container dashboard-content \(max-width: 1080px\)/);
   assert.match(styles, /@container dashboard-content \(max-width: 760px\)/);
   assert.match(styles, /@container dashboard-content \(min-width: 1800px\)/);
-  assert.match(styles, /grid-template-columns:\s*clamp\(220px, 14vw, 280px\) minmax\(0, 1fr\)/);
+  assert.match(styles, /grid-template-columns:\s*var\(--sidebar-width\) minmax\(0, 1fr\)/);
 });
 
 test("Desktop-Seitenleiste bleibt beim Scrollen sichtbar", () => {
