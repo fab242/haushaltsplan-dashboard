@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.12] - 2026-08-26
+
+### Behoben
+
+- Der Layout-Test erwartet nun die variable Breite der festen Navigation.
+
 ## [1.3.11] - 2026-08-26
 
 ### Behoben
