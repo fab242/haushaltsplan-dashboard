@@ -1592,6 +1592,20 @@ textarea:focus-visible {
   border-bottom: 1px solid var(--line);
 }
 
+.panel.is-collapsible > .panel-header {
+  cursor: pointer;
+}
+
+.panel.is-collapsible > .panel-header:hover {
+  background: rgba(20, 122, 135, 0.035);
+}
+
+.panel.is-collapsible > .panel-header button,
+.panel.is-collapsible > .panel-header input,
+.panel.is-collapsible > .panel-header select {
+  cursor: pointer;
+}
+
 .master-section-body {
   padding: 18px 20px 20px;
 }
