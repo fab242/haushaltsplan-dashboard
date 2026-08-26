@@ -1378,6 +1378,23 @@
     });
   }
 
+  function activateCollapsiblePanels() {
+    root.querySelectorAll(".panel").forEach((panel) => {
+      const header = panel.querySelector(":scope > .panel-header");
+      const title = header?.querySelector(".panel-title");
+      if (!header || !title || panel.querySelector(":scope > .panel-collapse-button")) return;
+      panel.classList.add("is-collapsible");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "panel-collapse-button";
+      button.dataset.action = "toggle-panel";
+      button.setAttribute("aria-label", `${title.textContent.trim()} einklappen`);
+      button.setAttribute("aria-expanded", "true");
+      button.textContent = "⌃";
+      header.append(button);
+    });
+  }
+
   function renderShell() {
     const positionKey = renderPositionKey();
     const renderPosition = captureRenderPosition(positionKey);
@@ -1412,6 +1429,7 @@
         <main class="content">${page}</main>
       </div>
     </div><input type="file" accept="application/json,.json" hidden data-backup-input /><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" hidden data-receipt-input />${deleteDialogMarkup()}${receiptDialogMarkup()}`;
+    activateCollapsiblePanels();
     root.dataset.renderPositionKey = positionKey;
     root.querySelectorAll("[data-indeterminate='true']").forEach((input) => { input.indeterminate = true; });
     restoreRenderPosition(renderPosition);
@@ -1738,7 +1756,14 @@
       return;
     }
     const action = button.dataset.action;
-    if (action === "scan-receipt") {
+    if (action === "toggle-panel") {
+      const panel = button.closest(".panel");
+      if (!panel) return;
+      const collapsed = panel.classList.toggle("is-collapsed");
+      button.textContent = collapsed ? "⌄" : "⌃";
+      button.setAttribute("aria-expanded", String(!collapsed));
+      button.setAttribute("aria-label", `${button.closest(".panel-header")?.querySelector(".panel-title")?.textContent.trim() || "Kachel"} ${collapsed ? "ausklappen" : "einklappen"}`);
+    } else if (action === "scan-receipt") {
       root.querySelector("[data-receipt-input]")?.click();
     } else if (action === "cancel-receipt") {
       ui.receiptDraft = null;
