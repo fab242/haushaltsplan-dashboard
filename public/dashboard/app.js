@@ -1384,13 +1384,17 @@
       const title = header?.querySelector(".panel-title");
       if (!header || !title || panel.querySelector(":scope > .panel-collapse-button")) return;
       panel.classList.add("is-collapsible");
+      const panelKey = `${ui.view}:${title.textContent.trim()}`;
+      const collapsed = JSON.parse(localStorage.getItem("haushaltsplan-collapsed-panels") || "[]").includes(panelKey);
+      if (collapsed) panel.classList.add("is-collapsed");
       const button = document.createElement("button");
       button.type = "button";
       button.className = "panel-collapse-button";
       button.dataset.action = "toggle-panel";
       button.setAttribute("aria-label", `${title.textContent.trim()} einklappen`);
-      button.setAttribute("aria-expanded", "true");
-      button.textContent = "⌃";
+      button.dataset.panelKey = panelKey;
+      button.setAttribute("aria-expanded", String(!collapsed));
+      button.textContent = collapsed ? "⌄" : "⌃";
       header.append(button);
     });
   }
@@ -1761,6 +1765,9 @@
       if (!panel) return;
       const collapsed = panel.classList.toggle("is-collapsed");
       button.textContent = collapsed ? "⌄" : "⌃";
+      const stored = new Set(JSON.parse(localStorage.getItem("haushaltsplan-collapsed-panels") || "[]"));
+      if (collapsed) stored.add(button.dataset.panelKey); else stored.delete(button.dataset.panelKey);
+      localStorage.setItem("haushaltsplan-collapsed-panels", JSON.stringify([...stored]));
       button.setAttribute("aria-expanded", String(!collapsed));
       button.setAttribute("aria-label", `${button.closest(".panel-header")?.querySelector(".panel-title")?.textContent.trim() || "Kachel"} ${collapsed ? "ausklappen" : "einklappen"}`);
     } else if (action === "scan-receipt") {
