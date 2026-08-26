@@ -325,9 +325,11 @@ function loanCandidates(data, transaction) {
   const loans = (data.loans || []).filter((loan) => Number(loan.amount) > 0);
   const configuredCandidates = loans.filter((loan) => configuredTextMatches(loan, transaction));
   if (configuredCandidates.length === 1) return configuredCandidates;
-  const amountCandidates = loans.filter((loan) => cents(loan.amount) === cents(transaction.amount));
-  const textCandidates = amountCandidates.filter((loan) => textMatches(loan, transaction));
+  // Kreditkarten- und variable Raten können vom Planbetrag abweichen.
+  // Ein eindeutiger Texttreffer (z. B. „Amazon Visa“) hat deshalb Vorrang vor dem Betrag.
+  const textCandidates = loans.filter((loan) => textMatches(loan, transaction));
   if (textCandidates.length === 1) return textCandidates;
+  const amountCandidates = loans.filter((loan) => cents(loan.amount) === cents(transaction.amount));
   const accountCandidates = amountCandidates.filter((loan) => accountMatches(loan, transaction));
   if (accountCandidates.length === 1) return accountCandidates;
   return amountCandidates.length === 1 ? amountCandidates : [];
