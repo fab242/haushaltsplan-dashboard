@@ -76,8 +76,8 @@ test("Dashboard reagiert auf die tatsächlich verfügbare Inhaltsbreite", () => 
 test("Desktop-Seitenleiste bleibt beim Scrollen sichtbar", () => {
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
   assert.ok(styles.includes("position: fixed;"));
-  assert.ok(styles.includes("align-self: start;"));
-  assert.ok(styles.includes("height: 100dvh;"));
+  assert.ok(styles.includes("left: 0;"));
+  assert.ok(styles.includes("width: var(--sidebar-width);"));
   assert.ok(styles.includes("overflow-y: auto;"));
   assert.match(styles, /@media \(max-width: 900px\)[\s\S]*\.sidebar\s*\{[\s\S]*position:\s*relative/);
 });
