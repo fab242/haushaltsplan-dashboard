@@ -11,13 +11,15 @@ test("Fixkostenstatus zeigt das Zahlungsdatum im Statusfeld", () => {
   assert.match(styles, /\.fixed-payment-status\.is-paid \.status-select/);
 });
 
-test("Monatsansicht erklärt Plan, tatsächlichen Monat und Bankstand getrennt", () => {
+test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Prognose getrennt", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
   assert.match(app, /budgetSummaryCard/);
-  assert.match(app, /eyebrow: "PLAN"/);
-  assert.match(app, /eyebrow: "TATSÄCHLICH"/);
-  assert.match(app, /eyebrow: "BANK"/);
+  assert.match(app, /eyebrow: "BUDGETPLAN"/);
+  assert.match(app, /eyebrow: "ERFASST"/);
+  assert.match(app, /eyebrow: "BANKSTAND"/);
+  assert.match(app, /eyebrow: "PROGNOSE"/);
+  assert.match(app, /function forecastForMonth/);
   assert.match(app, /summary\.oneOffIncomeActual/);
   assert.match(app, /Übertrag aus/);
   assert.match(app, /function carryoverForMonth/);
@@ -25,11 +27,12 @@ test("Monatsansicht erklärt Plan, tatsächlichen Monat und Bankstand getrennt",
   assert.match(app, /data-carryover-field="period"/);
   assert.match(app, /data-carryover-field="amount"/);
   assert.match(app, /const actualClosingBalance = n26Balance \?\?/);
-  assert.match(app, /Noch nicht im Haushaltsplan zugeordnet/);
+  assert.match(app, /N26-Abgleich offen/);
   assert.match(app, /n26Accounts\.map/);
   assert.match(app, /Entspricht dem N26-Monatsendstand/);
   assert.doesNotMatch(app, /function cumulativeActualBalanceThrough/);
   assert.match(app, /Übrig geplant inklusive Übertrag/);
+  assert.match(app, /Prognose Monatsende/);
   assert.match(app, /Ergebnis inklusive Übertrag/);
   assert.match(app, /Bank-Startsaldo/);
   assert.doesNotMatch(app, /N26-Stand zu Monatsbeginn/);
