@@ -22,12 +22,13 @@ const MAX_RECEIPT_BYTES = 30 * 1024 * 1024;
 const AUTH_USER = process.env.DASHBOARD_USER || "";
 const AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
 const AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
-const APP_VERSION = "1.3.17";
+const APP_VERSION = "1.3.18";
 const MIME_TYPES = new Map([
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
   [".json", "application/json; charset=utf-8"],
+  [".png", "image/png"],
   [".svg", "image/svg+xml"],
 ]);
 
