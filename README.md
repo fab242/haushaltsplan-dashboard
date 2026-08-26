@@ -318,34 +318,6 @@ docker compose up -d
 
 Ohne gesetzte Zugangsdaten ist das Dashboard für alle Geräte im lokalen Netzwerk erreichbar. Für Zugriff aus dem Internet sollte es nicht direkt per Portfreigabe veröffentlicht werden; dafür besser VPN oder einen abgesicherten Reverse Proxy verwenden.
 
-## Einbindung in Home Assistant
-
-Das Dashboard erlaubt die Einbettung aus dem in `.env` konfigurierten Home-Assistant-Ursprung:
-
-```env
-HOME_ASSISTANT_ORIGIN=http://192.168.0.127:8123
-```
-
-Es wird weiterhin verhindert, dass beliebige andere Webseiten das Dashboard in einem iFrame öffnen. In Home Assistant auf dem Dashboard **Home** die Ansicht **Haushaltsplan** bearbeiten, als Ansichtstyp **Panel** wählen und genau eine **Webseite**-Karte hinzufügen. Als URL verwenden:
-
-```text
-http://192.168.0.83:7777/
-```
-
-Wenn Home Assistant später über HTTPS aufgerufen wird, muss auch das Haushaltsplan-Dashboard über HTTPS bereitgestellt werden; Browser blockieren sonst die HTTP-Einbettung als gemischten Inhalt.
-
-### Native Home-Assistant-Integration
-
-Ab Version `2026.08.18.13` stellt das Dashboard zusätzlich eine lokale, nur mit der vorhandenen Dashboard-Anmeldung erreichbare Zusammenfassung bereit:
-
-```text
-GET /api/home-assistant/summary
-```
-
-Die separat mitgelieferte Home-Assistant-Integration verwendet diesen Endpunkt für native Plan-/Ist-Sensoren, Kategorie-Sensoren, offene Rechnungen, Gmail-Status und Aktionsschaltflächen. Rechnungsdateien oder Zugangsdaten werden nicht an Home Assistant übertragen.
-
-Ab Version `2026.08.18.14` meldet das Dashboard Änderungen sofort über `GET /api/home-assistant/events` an die native Integration. Das eingestellte Aktualisierungsintervall dient nur noch als Rückfallsicherung, falls die lokale Echtzeitverbindung vorübergehend getrennt wird.
-
 
 ## Verwaltung
 
