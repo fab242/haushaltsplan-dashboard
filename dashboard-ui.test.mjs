@@ -50,6 +50,9 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /isInternalN26Transfer/);
   assert.match(app, /n26CategoryRules/);
   assert.match(app, /assign-all-unassigned-n26/);
+  assert.match(app, /adoptKnownN26Transactions/);
+  assert.match(app, /excludeFromPlan: true/);
+  assert.match(app, /Boolean\(item\.excludeFromPlan\)/);
   assert.match(app, /n26MerchantKey/);
   assert.match(app, /von\\s\+\.\+\\s\+nach/);
   assert.match(app, /Prognose Monatsende/);
@@ -59,6 +62,7 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /monthTransactionCount/);
   assert.match(styles, /\.budget-summary-grid/);
   assert.match(styles, /\.month-grid-layout[\s\S]*gap: 28px/);
+  assert.match(styles, /\.unassigned-n26-panel[\s\S]*margin-bottom: 32px/);
   assert.match(styles, /\.budget-summary-card/);
 });
 

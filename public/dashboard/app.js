@@ -483,7 +483,7 @@
       ...actualRecord(month, "loans", item.id, "Offen"),
     }));
     const other = newestExpensesFirst(month.manualExpenses)
-      .map((item) => ({ ...item, kind: "manualExpense", plan: num(item.amount) ?? 0, actual: num(item.actual), excludeFromPlan: Boolean(item.excludeFromPlan && !item.date) }));
+      .map((item) => ({ ...item, kind: "manualExpense", plan: num(item.amount) ?? 0, actual: num(item.actual), excludeFromPlan: Boolean(item.excludeFromPlan) }));
 
     const actualValues = [
       ...income.filter((item) => !item.excludeFromActual).map((item) => item.actual),
@@ -989,6 +989,8 @@
       actual: Math.abs(Number(transaction.amount || 0)),
       status: "Bezahlt",
       note: String(transaction.remittance || "").trim().slice(0, 500),
+      // Ein gebuchter N26-Umsatz ist ein Ist-Wert und darf den Plan nicht zusätzlich erhöhen.
+      excludeFromPlan: true,
       bankingProvider: "N26",
       bankingTransactionId: externalId,
       bankingAccount: String(transaction.account_name || ""),
@@ -1041,6 +1043,28 @@
         && !assigned.has(String(transaction.external_id || ""))
         && !alreadyCategorizedN26Expense(transaction, period);
     });
+  }
+
+  async function adoptKnownN26Transactions() {
+    const candidates = unassignedN26TransactionsForMonth()
+      .filter((transaction) => n26CategoryFor(transaction) !== "Sonstiges");
+    if (!candidates.length) return 0;
+    const snapshot = structuredClone(data);
+    let adopted = 0;
+    for (const transaction of candidates) {
+      if (assignUnassignedN26Transaction(transaction, {
+        name: transaction.counterparty || transaction.remittance || "N26-Buchung",
+        category: n26CategoryFor(transaction),
+      })) adopted += 1;
+    }
+    if (!adopted) return 0;
+    try {
+      await saveN26Assignments();
+      return adopted;
+    } catch (error) {
+      data = snapshot;
+      throw error;
+    }
   }
 
   function unassignedN26Panel(transactions) {
@@ -2042,8 +2066,10 @@
       renderShell();
     } else if (action === "show-unassigned-n26") {
       await loadBanking();
+      const adopted = await adoptKnownN26Transactions();
       ui.unassignedN26Transactions = unassignedN26TransactionsForMonth();
       renderShell();
+      if (adopted) showToast(`${adopted} bekannte N26-Buchungen wurden automatisch übernommen.`);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else if (action === "close-unassigned-n26") {
       ui.unassignedN26Transactions = null;
@@ -2236,7 +2262,9 @@
       renderShell();
       ui.n26Budget = null;
       await Promise.all([loadN26Budget(), loadBanking()]);
+      const adopted = await adoptKnownN26Transactions();
       renderShell();
+      if (adopted) showToast(`${adopted} bekannte N26-Buchungen wurden automatisch übernommen.`);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else if (action === "add-manual-income") {
       ensureMonth(ui.month).manualIncome.push({ id: makeId("month-income"), type: "Einmalig", name: "Neue Einnahme", account: "Privatkonto", date: defaultReceiptDate(), paymentDate: "", amount: 0, actual: null, status: "Offen", includeInPlan: false });
@@ -2554,9 +2582,13 @@
       loadN26Budget().then(() => {
         if (ui.view === "month") renderShell();
       });
-      loadBanking().then(() => {
+      loadBanking().then(async () => {
+        const adopted = await adoptKnownN26Transactions();
         if (ui.view === "month") renderShell();
-      }).catch(() => {});
+        if (adopted) showToast(`${adopted} bekannte N26-Buchungen wurden automatisch übernommen.`);
+      }).catch((error) => {
+        if (error?.message) showToast(error.message);
+      });
       if (bankingResult) {
         loadBanking({ providers: true }).then(() => {
           renderShell();
