@@ -682,7 +682,7 @@
   function budgetSummaryCard({ tone = "", eyebrow, title, copy, rows = [], totalLabel, totalValue, totalNote = "" }) {
     return `<article class="budget-summary-card ${tone}">
       <header class="budget-summary-header"><span>${escapeHtml(eyebrow)}</span><h2>${escapeHtml(title)}</h2><p>${escapeHtml(copy)}</p></header>
-      <div class="budget-summary-rows">${rows.map((row) => `<div class="budget-summary-row"><div><strong>${escapeHtml(row.label)}</strong>${row.note ? `<span>${escapeHtml(row.note)}</span>` : ""}${row.action ? `<button class="button button-soft summary-action" data-action="${escapeHtml(row.action)}">${escapeHtml(row.actionLabel || "Anzeigen")}</button>` : ""}</div><b>${escapeHtml(row.value)}</b></div>`).join("")}</div>
+      <div class="budget-summary-rows">${rows.map((row) => `<div class="budget-summary-row"><div><strong>${escapeHtml(row.label)}</strong>${row.note ? `<span>${escapeHtml(row.note)}</span>` : ""}${row.action ? `<button class="button ${row.actionTone === "alert" ? "button-danger" : "button-soft"} summary-action" data-action="${escapeHtml(row.action)}">${escapeHtml(row.actionLabel || "Anzeigen")}</button>` : ""}</div><b>${escapeHtml(row.value)}</b></div>`).join("")}</div>
       <div class="budget-summary-total"><div><span>${escapeHtml(totalLabel)}</span>${totalNote ? `<small>${escapeHtml(totalNote)}</small>` : ""}</div><strong>${escapeHtml(totalValue)}</strong></div>
     </article>`;
   }
@@ -974,6 +974,29 @@
     return `<section class="panel unassigned-n26-panel"><div class="panel-header"><div><h2 class="panel-title">Noch nicht zugeordnete N26-Buchungen</h2><p class="panel-copy">Beschreibung und Kategorie anpassen und anschließend direkt als bezahlte Ausgabe übernehmen.</p></div><button class="button button-soft" data-action="close-unassigned-n26">Schließen</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Betrag</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
 
+  function reconciledN26MovementForCalendarMonth(periodKey) {
+    let movement = 0;
+    const isN26Record = (record) => /^n26$/i.test(String(record?.bankingProvider || ""))
+      && String(record?.paymentDate || record?.date || "").startsWith(periodKey);
+    for (const month of Object.values(data.months || {})) {
+      for (const record of Object.values(month?.actuals?.income || {})) {
+        if (isN26Record(record)) movement += Number(record.actual || 0);
+      }
+      for (const section of ["fixed", "loans", "oneOffExpenses"]) {
+        for (const record of Object.values(month?.actuals?.[section] || {})) {
+          if (isN26Record(record)) movement -= Math.abs(Number(record.actual || 0));
+        }
+      }
+      for (const item of month?.manualIncome || []) {
+        if (isN26Record(item)) movement += Number(item.actual ?? item.amount ?? 0);
+      }
+      for (const item of month?.manualExpenses || []) {
+        if (isN26Record(item)) movement -= Math.abs(Number(item.actual ?? item.amount ?? 0));
+      }
+    }
+    return Math.round(movement * 100) / 100;
+  }
+
   function renderMonth() {
     const model = monthModel(ui.month);
     const summary = model.summary;
@@ -991,8 +1014,9 @@
       ? summary.balanceActual
       : carryover + summary.balanceActual;
     const actualClosingBalance = n26Balance ?? calculatedActualClosingBalance;
-    const bankReconciliationDifference = n26PeriodAvailable && summary.balanceActual !== null
-      ? Math.round((n26Balance - (bankOpeningBalance + summary.balanceActual)) * 100) / 100
+    const reconciledN26Movement = reconciledN26MovementForCalendarMonth(selectedPeriod.key);
+    const bankReconciliationDifference = n26PeriodAvailable
+      ? Math.round((Number(n26Budget.monthMovement || 0) - reconciledN26Movement) * 100) / 100
       : null;
     const n26Accounts = Array.isArray(n26Budget?.accounts)
       ? n26Budget.accounts.filter((account) => Math.abs(Number(account.balance || 0)) >= 0.005)
@@ -1062,17 +1086,17 @@
     <section class="budget-summary-grid">
       ${budgetSummaryCard({
         tone: plannedClosingBalance >= 0 ? "is-positive" : "is-alert",
-        eyebrow: "BUDGETPLAN",
-        title: `Budgetplan ${MONTHS[ui.month]}`,
-        copy: "Einmalige Einnahmen zählen nur, wenn du „Zum Plan addieren“ auswählst.",
+        eyebrow: "BUDGETRECHNUNG",
+        title: `Geplantes Budget ${MONTHS[ui.month]}`,
+        copy: "Gehalt vom Ende des Vormonats steht im Budgetmonat bereit. Das ist keine Kontostandanzeige.",
         rows: [
           ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: `Manueller Startwert ab ${data.settings.carryoverBaseline.period}` }]),
           { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
           { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
         ],
-        totalLabel: carryover === null ? "Geplante Monatsveränderung" : "Geplanter Monatsendstand",
+        totalLabel: carryover === null ? "Planüberschuss im Budget" : "Planüberschuss inklusive Übertrag",
         totalValue: money(plannedClosingBalance),
-        totalNote: carryover === null ? "Kein Kontostand – der tatsächliche Wert steht im N26-Bankstand." : "Manueller Startwert plus aktueller Monatsplan",
+        totalNote: carryover === null ? "Einnahmen minus geplante Ausgaben. Den echten Kontostand zeigt N26-Bankstand." : "Manueller Startwert plus Budgetplanung",
       })}
       ${budgetSummaryCard({
         tone: forecastClosingBalance >= 0 ? "is-positive" : "is-alert",
@@ -1108,6 +1132,7 @@
             note: "Diese N26-Buchungen sind im Bankstand enthalten, aber noch nicht im Haushaltsplan zugeordnet",
             action: "show-unassigned-n26",
             actionLabel: "Buchungen anzeigen",
+            actionTone: "alert",
           }]),
         ],
         totalLabel: carryover === null ? "Monatsergebnis" : "Ergebnis inklusive Übertrag",
