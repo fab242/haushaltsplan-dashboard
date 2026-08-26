@@ -30,7 +30,7 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /summary\.balanceActual \?\? 0/);
   assert.match(app, /data-carryover-field="period"/);
   assert.match(app, /data-carryover-field="amount"/);
-  assert.match(app, /const actualClosingBalance = n26Balance \?\?/);
+  assert.match(app, /const recordedNet = summary\.hasActual/);
   assert.match(app, /N26-Abgleich offen/);
   assert.match(app, /n26Accounts\.map/);
   assert.match(app, /Erfasste Buchungen/);
