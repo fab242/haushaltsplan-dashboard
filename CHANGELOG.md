@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.10] - 2026-08-26
+
+### Behoben
+
+- Der Release-Test prüft die feste Desktop-Navigation korrekt.
+
 ## [1.3.9] - 2026-08-26
 
 ### Behoben
