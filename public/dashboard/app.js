@@ -1117,7 +1117,11 @@
     const calculatedActualClosingBalance = carryover === null || summary.balanceActual === null
       ? summary.balanceActual
       : carryover + summary.balanceActual;
-    const actualClosingBalance = n26Balance ?? calculatedActualClosingBalance;
+    const recordedClosingBalance = calculatedActualClosingBalance;
+    const actualClosingBalance = n26Balance ?? recordedClosingBalance;
+    const recordedVsN26Difference = n26Balance === null || recordedClosingBalance === null
+      ? null
+      : Math.round((n26Balance - recordedClosingBalance) * 100) / 100;
     const reconciledN26Movement = reconciledN26MovementForCalendarMonth(selectedPeriod.key);
     const bankReconciliationDifference = n26PeriodAvailable
       ? Math.round((Number(n26Budget.monthMovement || 0) - reconciledN26Movement) * 100) / 100
@@ -1136,7 +1140,11 @@
     const forecast = forecastForMonth(ui.month);
     const hasOpenN26Transactions = Array.isArray(openN26Transactions) && openN26Transactions.length > 0;
     const forecastN26Adjustment = hasOpenN26Transactions ? (bankReconciliationDifference ?? 0) : 0;
-    const forecastClosingBalance = (carryover === null ? forecast.balance : carryover + forecast.balance) + forecastN26Adjustment;
+    const remainingForecastIncome = Math.max(0, Number(forecast.income || 0) - Number(summary.incomeActual || 0));
+    const remainingForecastExpenses = Math.max(0, Number(forecast.expenses || 0) - Number(summary.expenseActual || 0));
+    const forecastClosingBalance = n26Balance === null
+      ? (carryover === null ? forecast.balance : carryover + forecast.balance) + forecastN26Adjustment
+      : Math.round((n26Balance + remainingForecastIncome - remainingForecastExpenses + forecastN26Adjustment) * 100) / 100;
     const n26AccountLabel = n26Budget === null
       ? "N26-Salden werden geladen …"
       : n26Budget?.available
@@ -1199,23 +1207,23 @@
     <section class="budget-summary-grid">
       ${budgetSummaryCard({
         tone: plannedClosingBalance >= 0 ? "is-positive" : "is-alert",
-        eyebrow: "BUDGETRECHNUNG",
-        title: `Geplantes Budget ${MONTHS[ui.month]}`,
-        copy: "Gehalt vom Ende des Vormonats steht im Budgetmonat bereit. Das ist keine Kontostandanzeige.",
+        eyebrow: "BUDGETPLAN",
+        title: `Budgetplan ${MONTHS[ui.month]}`,
+        copy: "Reine Planrechnung. Sie zeigt nicht, wie viel Geld aktuell auf N26 verfügbar ist.",
         rows: [
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
           { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
           { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
         ],
-        totalLabel: carryover === null ? "Planüberschuss im Budget" : "Voraussichtlicher Budgetstand",
+        totalLabel: carryover === null ? "Geplante Monatsveränderung" : "Geplanter Monatsendstand",
         totalValue: money(plannedClosingBalance),
-        totalNote: carryover === null ? "Einnahmen minus geplante Ausgaben. Den echten Kontostand zeigt N26-Bankstand." : isBaselineMonth ? "Einmaliger Startsaldo plus Budgetplanung" : "Tatsächlicher Übertrag aus dem Vormonat plus Budgetplanung",
+        totalNote: "Nur der Plan: Ein positiver Wert bedeutet nicht, dass das N26-Konto bereits im Plus ist.",
       })}
       ${budgetSummaryCard({
         tone: forecastClosingBalance >= 0 ? "is-positive" : "is-alert",
         eyebrow: "PROGNOSE",
-        title: `Prognose Monatsende – ${MONTHS[ui.month]}`,
-        copy: "Schätzt variable Ausgaben aus tatsächlich erfassten Vormonaten; Fixkosten und Kredite kommen aus dem Monatsplan.",
+        title: `Prognose N26-Monatsende – ${MONTHS[ui.month]}`,
+        copy: n26Balance === null ? "Schätzt den Monatsendstand aus Planwerten." : "Rechnet vom aktuellen N26-Stand nur noch die offenen Planposten bis Monatsende weiter.",
         rows: [
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
           { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Plan ${money(summary.incomePlan)} · bereits erfasst ${money(summary.incomeActual)}` },
@@ -1227,9 +1235,11 @@
             note: `${openN26Transactions.length} noch nicht zugeordnete Buchung${openN26Transactions.length === 1 ? "" : "en"}`,
           }] : []),
         ],
-        totalLabel: carryover === null ? "Voraussichtlicher Budgetstand" : "Voraussichtlicher Budgetstand",
+        totalLabel: "Voraussichtlicher N26-Stand",
         totalValue: money(forecastClosingBalance),
-        totalNote: hasOpenN26Transactions ? "Startsaldo + Einnahmen − Ausgaben einschließlich offener N26-Buchungen" : "Startsaldo + Einnahmen − Ausgaben",
+        totalNote: n26Balance === null
+          ? "Planrechnung mangels N26-Kontostand."
+          : `Aktueller N26-Stand ${money(n26Balance)} + noch erwartete Einnahmen ${money(remainingForecastIncome)} − noch erwartete Ausgaben ${money(remainingForecastExpenses)}.`, 
       })}
       ${budgetSummaryCard({
         tone: actualClosingBalance === null ? "" : actualClosingBalance >= 0 ? "is-positive" : "is-alert",
@@ -1240,6 +1250,11 @@
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
           { label: "Einnahmen erhalten", value: summary.hasActual ? money(summary.incomeActual) : "Noch offen", note: `Regelmäßig ${money(summary.recurringIncomeActual)} · Einmalig ${money(summary.oneOffIncomeActual)}` },
           { label: "Ausgaben bezahlt", value: summary.hasActual ? `− ${money(summary.expenseActual)}` : "Noch offen", note: `Fix ${money(summary.fixedActual)} · Kredite ${money(summary.loanActual)} · Weitere ${money(summary.otherActual)}` },
+          ...(recordedVsN26Difference !== null && Math.abs(recordedVsN26Difference) >= 0.005 ? [{
+            label: "Abweichung zum N26-Bankstand",
+            value: money(recordedVsN26Difference),
+            note: "Diese Differenz ist im Haushaltsplan noch nicht als Ist-Bewegung erfasst und wird nicht als offene Buchung ausgegeben.",
+          }] : []),
           ...(hasOpenN26Transactions ? [{
             label: "N26-Abgleich offen",
             value: `${openN26Transactions.length} ${openN26Transactions.length === 1 ? "Buchung" : "Buchungen"}`,
@@ -1256,9 +1271,9 @@
             actionTone: "success",
           }]),
         ],
-        totalLabel: carryover === null ? "Monatsergebnis" : "Ergebnis inklusive Übertrag",
-        totalValue: actualClosingBalance === null ? "Noch nicht verfügbar" : money(actualClosingBalance),
-        totalNote: n26Balance !== null ? "Entspricht dem N26-Monatsendstand" : carryover === null ? "Vor dem manuellen Startwert" : "Startwert plus tatsächlicher Monatsverlauf",
+        totalLabel: carryover === null ? "Erfasstes Monatsergebnis" : "Erfasstes Ergebnis inklusive Übertrag",
+        totalValue: recordedClosingBalance === null ? "Noch nicht verfügbar" : money(recordedClosingBalance),
+        totalNote: "Nur die oben aufgeführten, im Haushaltsplan gespeicherten Ist-Werte. Der N26-Bankstand steht separat daneben.",
       })}
       ${budgetSummaryCard({
         tone: n26Balance === null ? "" : n26Balance >= 0 ? "is-positive" : "is-alert",
