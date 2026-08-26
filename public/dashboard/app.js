@@ -549,6 +549,27 @@
     };
   }
 
+  function forecastForMonth(monthIndex) {
+    const current = monthModel(monthIndex).summary;
+    const completedMonths = Array.from({ length: monthIndex }, (_, index) => monthModel(index).summary)
+      .filter((item) => item.hasActual);
+    const averageOtherActual = completedMonths.length
+      ? sum(completedMonths.map((item) => item.otherActual)) / completedMonths.length
+      : null;
+    const estimatedOther = Math.max(current.otherPlan, current.otherActual, averageOtherActual ?? 0);
+    const income = current.hasActual ? Math.max(current.incomePlan, current.incomeActual) : current.incomePlan;
+    const expenses = current.fixedPlan + current.loanPlan + estimatedOther;
+    return {
+      comparisonMonthCount: completedMonths.length,
+      averageOtherActual,
+      estimatedOther,
+      income,
+      expenses,
+      balance: income - expenses,
+      remainingOther: Math.max(0, estimatedOther - current.otherActual),
+    };
+  }
+
   function carryoverForMonth(year, monthIndex) {
     const baseline = data.settings.carryoverBaseline;
     const match = /^(20\\d{2})-(0[1-9]|1[0-2])$/.exec(String(baseline?.period || ""));
@@ -931,6 +952,8 @@
       ? n26Budget.accounts.filter((account) => Math.abs(Number(account.balance || 0)) >= 0.005)
       : [];
     const previousPeriodLabel = `${MONTHS[previousPeriod.month]} ${previousPeriod.year}`;
+    const forecast = forecastForMonth(ui.month);
+    const forecastClosingBalance = carryover === null ? forecast.balance : carryover + forecast.balance;
     const n26AccountLabel = n26Budget === null
       ? "N26-Salden werden geladen …"
       : n26Budget?.available
@@ -1004,6 +1027,25 @@
         totalLabel: carryover === null ? "Übrig geplant" : "Übrig geplant inklusive Übertrag",
         totalValue: money(plannedClosingBalance),
         totalNote: carryover === null ? "Vor dem manuellen Startwert" : "Startwert plus aktueller Monatsplan",
+      })}
+      ${budgetSummaryCard({
+        tone: forecastClosingBalance >= 0 ? "is-positive" : "is-alert",
+        eyebrow: "PROGNOSE",
+        title: `Ausblick für ${MONTHS[ui.month]}`,
+        copy: "Schätzt variable Ausgaben aus tatsächlich erfassten Vormonaten; Fixkosten und Kredite kommen aus dem Monatsplan.",
+        rows: [
+          { label: "Vergleichsmonate", value: String(forecast.comparisonMonthCount), note: forecast.comparisonMonthCount ? `Ø weitere Ausgaben ${money(forecast.averageOtherActual)}` : "Noch keine erfassten Vormonate – Planwert wird verwendet" },
+          { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.remainingOther > 0 ? `Davon voraussichtlich noch ${money(forecast.remainingOther)}` : "Bisherige Ausgaben decken die Schätzung bereits ab" },
+          { label: "Gesamtausgaben prognostiziert", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
+          ...(bankReconciliationDifference === null || Math.abs(bankReconciliationDifference) < 0.005 ? [] : [{
+            label: "N26 noch nicht zugeordnet",
+            value: money(bankReconciliationDifference),
+            note: "Nicht in die Prognose eingerechnet, bis die Buchungen zugeordnet sind",
+          }]),
+        ],
+        totalLabel: carryover === null ? "Voraussichtlicher Monatsstand" : "Voraussichtlicher Stand inkl. Übertrag",
+        totalValue: money(forecastClosingBalance),
+        totalNote: "Prognose, kein tatsächlicher Kontostand",
       })}
       ${budgetSummaryCard({
         tone: actualClosingBalance === null ? "" : actualClosingBalance >= 0 ? "is-positive" : "is-alert",
