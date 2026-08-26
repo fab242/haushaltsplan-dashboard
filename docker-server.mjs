@@ -8,8 +8,6 @@ import { validateDashboardData } from "./database.mjs";
 import { PostgresDashboardDatabase } from "./postgres-database.mjs";
 import { scanReceiptImage } from "./receipt-ocr.mjs";
 import { GmailInvoiceImporter } from "./gmail-invoices.mjs";
-import { createHomeAssistantSummary } from "./home-assistant-summary.mjs";
-import { HomeAssistantEventHub } from "./home-assistant-events.mjs";
 import { EnableBankingConnector } from "./enable-banking.mjs";
 
 const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -25,15 +23,6 @@ const AUTH_USER = process.env.DASHBOARD_USER || "";
 const AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
 const AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
 const APP_VERSION = "1.3.12";
-const HOME_ASSISTANT_ORIGIN = (() => {
-  try {
-    const candidate = new URL(process.env.HOME_ASSISTANT_ORIGIN || "http://192.168.0.127:8123");
-    return ["http:", "https:"].includes(candidate.protocol) ? candidate.origin : "";
-  } catch {
-    return "";
-  }
-})();
-
 const MIME_TYPES = new Map([
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
@@ -49,13 +38,11 @@ const database = await PostgresDashboardDatabase.connect({
   seedFile: SEED_FILE,
   legacyJsonFile: LEGACY_JSON_FILE,
 });
-const homeAssistantEvents = new HomeAssistantEventHub();
-const gmailImporter = new GmailInvoiceImporter(database, (reason) => homeAssistantEvents.notify(reason));
-const enableBanking = new EnableBankingConnector(database, (reason) => homeAssistantEvents.notify(reason), {
+const gmailImporter = new GmailInvoiceImporter(database);
+const enableBanking = new EnableBankingConnector(database, () => {}, {
   afterSync: async () => {
     const accounts = await database.syncPlanningAccountsFromBanking();
     const result = await database.reconcileN26FixedCosts();
-    if (result.matched || accounts.changed) homeAssistantEvents.notify("data");
     return { ...result, accountsSynced: accounts.synced, accountsChanged: accounts.changed };
   },
 });
@@ -72,7 +59,7 @@ function sendJson(response, status, payload) {
 
 function addSecurityHeaders(response) {
   response.setHeader("X-Haushaltsplan-Version", APP_VERSION);
-  response.setHeader("Content-Security-Policy", `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'${HOME_ASSISTANT_ORIGIN ? ` ${HOME_ASSISTANT_ORIGIN}` : ""}`);
+  response.setHeader("Content-Security-Policy", `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`);
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
@@ -231,25 +218,6 @@ async function handleRequest(request, response) {
     return;
   }
 
-  if (pathname === "/api/home-assistant/summary" && request.method === "GET") {
-    const current = new Date();
-    const year = Number(url.searchParams.get("year") || current.getFullYear());
-    const month = Number(url.searchParams.get("month") || current.getMonth() + 1);
-    const [household, invoices] = await Promise.all([
-      database.read(),
-      database.listInvoices({ status: "pending", limit: 250 }),
-    ]);
-    sendJson(response, 200, createHomeAssistantSummary(household, {
-      year, month, invoices, gmail: gmailImporter.status(), version: APP_VERSION,
-    }));
-    return;
-  }
-
-  if (pathname === "/api/home-assistant/events" && request.method === "GET") {
-    homeAssistantEvents.subscribe(request, response);
-    return;
-  }
-
   if (pathname === "/api/data" && request.method === "PUT") {
     const payload = await readRequestJson(request);
     if (!validateDashboardData(payload)) {
@@ -258,7 +226,7 @@ async function handleRequest(request, response) {
     }
     payload.updatedAt = new Date().toISOString();
     const saved = await database.write(payload);
-    homeAssistantEvents.notify("data");
+    void 0;
     sendJson(response, 200, {
       saved: true,
       savedAt: payload.updatedAt,
@@ -336,7 +304,7 @@ async function handleRequest(request, response) {
       return;
     }
     const imported = await database.replaceMonthExpensesFromN26({ year, month });
-    homeAssistantEvents.notify("data");
+    void 0;
     sendJson(response, 200, {
       sync,
       ...imported,
@@ -354,7 +322,7 @@ async function handleRequest(request, response) {
     const customName = String(payload.customName || "").trim().slice(0, 120);
     const account = await database.updateBankingAccountName(decodeURIComponent(bankingAccountRoute[1]), customName);
     const accounts = account ? await database.syncPlanningAccountsFromBanking() : null;
-    if (accounts?.changed) homeAssistantEvents.notify("data");
+    if (accounts?.changed) void 0;
     sendJson(response, account ? 200 : 404, account ? { account, accounts } : { error: "Bankkonto nicht gefunden." });
     return;
   }
@@ -390,7 +358,7 @@ async function handleRequest(request, response) {
     const updated = await database.updateInvoice(invoiceRoute[1], payload);
     if (!updated) sendJson(response, 404, { error: "Rechnung nicht gefunden." });
     else {
-      homeAssistantEvents.notify("invoices");
+      void 0;
       sendJson(response, 200, updated);
     }
     return;
@@ -400,7 +368,7 @@ async function handleRequest(request, response) {
     const updated = await database.updateInvoice(invoiceRoute[1], { status: "rejected" });
     if (!updated) sendJson(response, 404, { error: "Rechnung nicht gefunden." });
     else {
-      homeAssistantEvents.notify("invoices");
+      void 0;
       sendJson(response, 200, updated);
     }
     return;
@@ -451,7 +419,7 @@ async function handleRequest(request, response) {
       merchant, invoiceDate: date, amount, invoiceNumber, category,
       status: "imported", importedExpenseId: expenseId,
     });
-    homeAssistantEvents.notify("data");
+    void 0;
     sendJson(response, 200, { imported: true, expenseId, month: key });
     return;
   }
@@ -471,7 +439,7 @@ async function handleRequest(request, response) {
 
   if (pathname === "/api/reset" && request.method === "POST") {
     const result = await database.reset();
-    homeAssistantEvents.notify("data");
+    void 0;
     sendJson(response, 200, result);
     return;
   }
