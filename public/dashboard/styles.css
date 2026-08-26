@@ -93,6 +93,7 @@ textarea:focus-visible {
 .sidebar {
   position: sticky;
   top: 0;
+  align-self: start;
   display: flex;
   height: 100vh;
   flex-direction: column;
