@@ -62,6 +62,7 @@
     draggedTile: null,
     bulkSelections: {},
     masterSectionState: loadMasterSectionState(),
+    unassignedN26Transactions: null,
   };
 
   const escapeHtml = (value) => String(value ?? "")
@@ -681,7 +682,7 @@
   function budgetSummaryCard({ tone = "", eyebrow, title, copy, rows = [], totalLabel, totalValue, totalNote = "" }) {
     return `<article class="budget-summary-card ${tone}">
       <header class="budget-summary-header"><span>${escapeHtml(eyebrow)}</span><h2>${escapeHtml(title)}</h2><p>${escapeHtml(copy)}</p></header>
-      <div class="budget-summary-rows">${rows.map((row) => `<div class="budget-summary-row"><div><strong>${escapeHtml(row.label)}</strong>${row.note ? `<span>${escapeHtml(row.note)}</span>` : ""}</div><b>${escapeHtml(row.value)}</b></div>`).join("")}</div>
+      <div class="budget-summary-rows">${rows.map((row) => `<div class="budget-summary-row"><div><strong>${escapeHtml(row.label)}</strong>${row.note ? `<span>${escapeHtml(row.note)}</span>` : ""}${row.action ? `<button class="summary-action" data-action="${escapeHtml(row.action)}">${escapeHtml(row.actionLabel || "Anzeigen")}</button>` : ""}</div><b>${escapeHtml(row.value)}</b></div>`).join("")}</div>
       <div class="budget-summary-total"><div><span>${escapeHtml(totalLabel)}</span>${totalNote ? `<small>${escapeHtml(totalNote)}</small>` : ""}</div><strong>${escapeHtml(totalValue)}</strong></div>
     </article>`;
   }
@@ -928,6 +929,40 @@
     return rows.map(([name, amount]) => `<div class="category-bar-row"><span>${escapeHtml(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, amount / max * 100)}%"></div></div><span class="category-amount">${money(amount)}</span></div>`).join("");
   }
 
+  function assignedN26TransactionIds() {
+    const ids = new Set();
+    for (const month of Object.values(data.months || {})) {
+      for (const section of Object.values(month?.actuals || {})) {
+        for (const record of Object.values(section || {})) {
+          if (record?.bankingTransactionId) ids.add(String(record.bankingTransactionId));
+        }
+      }
+      for (const item of [...(month?.manualIncome || []), ...(month?.manualExpenses || [])]) {
+        if (item?.bankingTransactionId) ids.add(String(item.bankingTransactionId));
+      }
+    }
+    return ids;
+  }
+
+  function unassignedN26TransactionsForMonth() {
+    const period = `${data.settings.planYear}-${pad(ui.month + 1)}`;
+    const assigned = assignedN26TransactionIds();
+    return (ui.banking?.transactions || []).filter((transaction) => {
+      const date = String(transaction.booking_date || transaction.value_date || "");
+      return /^n26(?:\s|$)/i.test(String(transaction.provider_name || ""))
+        && Number(transaction.amount) < 0
+        && date.startsWith(period)
+        && !/PEND|PDNG|INFO|CANC|RJCT|REJECT|REVOK/i.test(String(transaction.status || ""))
+        && !assigned.has(String(transaction.external_id || ""));
+    });
+  }
+
+  function unassignedN26Panel(transactions) {
+    if (transactions === null) return "";
+    const rows = transactions.map((transaction) => `<tr><td>${escapeHtml(shortDate(transaction.booking_date || transaction.value_date))}</td><td>${escapeHtml(transaction.counterparty || transaction.remittance || "N26-Buchung")}</td><td>${escapeHtml(transaction.account_name || "N26-Konto")}</td><td class="number-cell">− ${money(Math.abs(Number(transaction.amount || 0)))}</td></tr>`).join("") || `<tr class="empty-row"><td colspan="4"><div class="empty-state"><strong>Keine offenen N26-Ausgaben gefunden.</strong></div></td></tr>`;
+    return `<section class="panel unassigned-n26-panel"><div class="panel-header"><div><h2 class="panel-title">Noch nicht zugeordnete N26-Buchungen</h2><p class="panel-copy">Diese Ausgaben sind im N26-Bankstand, aber noch keinem Haushaltsplan-Posten zugeordnet.</p></div><button class="button button-soft" data-action="close-unassigned-n26">Schließen</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Buchung</th><th>Konto</th><th>Betrag</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  }
+
   function renderMonth() {
     const model = monthModel(ui.month);
     const summary = model.summary;
@@ -1024,9 +1059,9 @@
           { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
           { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
         ],
-        totalLabel: carryover === null ? "Übrig geplant" : "Übrig geplant inklusive Übertrag",
+        totalLabel: carryover === null ? "Geplante Monatsveränderung" : "Geplanter Monatsendstand",
         totalValue: money(plannedClosingBalance),
-        totalNote: carryover === null ? "Vor dem manuellen Startwert" : "Startwert plus aktueller Monatsplan",
+        totalNote: carryover === null ? "Kein Kontostand – der tatsächliche Wert steht im N26-Bankstand." : "Manueller Startwert plus aktueller Monatsplan",
       })}
       ${budgetSummaryCard({
         tone: forecastClosingBalance >= 0 ? "is-positive" : "is-alert",
@@ -1060,6 +1095,8 @@
             label: "N26-Abgleich offen",
             value: money(bankReconciliationDifference),
             note: "Diese N26-Buchungen sind im Bankstand enthalten, aber noch nicht im Haushaltsplan zugeordnet",
+            action: "show-unassigned-n26",
+            actionLabel: "Buchungen anzeigen",
           }]),
         ],
         totalLabel: carryover === null ? "Monatsergebnis" : "Ergebnis inklusive Übertrag",
@@ -1085,6 +1122,7 @@
         totalNote: n26PeriodAvailable ? "Inklusive aller N26-Unterkonten" : "N26 inklusive Unterkonten",
       })}
     </section>
+    ${unassignedN26Panel(ui.unassignedN26Transactions)}
     <section class="month-grid-layout">${tileMarkup}</section>`;
   }
 
@@ -1864,6 +1902,14 @@
           : `${result.inserted || 0} neue Umsätze gespeichert.${matched ? ` ${matched} Einnahmen/Fixkosten/Kreditraten automatisch abgeglichen.` : ""}`);
       } catch (error) { showToast(error.message || "Bankkonten konnten nicht aktualisiert werden."); }
       renderShell();
+    } else if (action === "show-unassigned-n26") {
+      await loadBanking();
+      ui.unassignedN26Transactions = unassignedN26TransactionsForMonth();
+      renderShell();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (action === "close-unassigned-n26") {
+      ui.unassignedN26Transactions = null;
+      renderShell();
     } else if (action === "sync-n26-fixed") {
       button.disabled = true;
       showToast(`N26-Umsätze für ${MONTHS[ui.month]} werden abgeglichen …`);
@@ -2001,6 +2047,7 @@
     } else if (action === "open-month") {
       clearSelections("month-");
       ui.month = Number(button.dataset.month);
+      ui.unassignedN26Transactions = null;
       ui.view = "month";
       renderShell();
       ui.n26Budget = null;

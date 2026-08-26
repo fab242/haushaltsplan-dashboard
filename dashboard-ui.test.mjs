@@ -31,7 +31,9 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /n26Accounts\.map/);
   assert.match(app, /Entspricht dem N26-Monatsendstand/);
   assert.doesNotMatch(app, /function cumulativeActualBalanceThrough/);
-  assert.match(app, /Übrig geplant inklusive Übertrag/);
+  assert.match(app, /Geplante Monatsveränderung/);
+  assert.match(app, /show-unassigned-n26/);
+  assert.match(app, /Noch nicht zugeordnete N26-Buchungen/);
   assert.match(app, /Prognose Monatsende/);
   assert.match(app, /Ergebnis inklusive Übertrag/);
   assert.match(app, /Bank-Startsaldo/);
