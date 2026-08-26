@@ -5,6 +5,14 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.8] - 2026-08-26
+
+### Geändert
+
+- Die linke Menüleiste bleibt auf Desktop-Bildschirmen beim Scrollen dauerhaft sichtbar.
+- Ist der Bildschirm niedriger als das Menü, lässt sich die Menüleiste unabhängig vertikal scrollen.
+- Auf Mobilgeräten bleibt die Navigation weiterhin Teil des normalen Seitenflusses.
+
 ## [1.3.7] - 2026-08-24
 
 ### Geändert
@@ -124,7 +132,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.7...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.8...HEAD
+[1.3.8]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.7...v1.3.8
 [1.3.7]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.6...v1.3.7
 [1.3.6]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.5...v1.3.6
 [1.3.5]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.4...v1.3.5
