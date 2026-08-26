@@ -528,7 +528,6 @@ function shutdown(signal) {
   console.log(`${signal} empfangen, Server wird beendet.`);
   gmailImporter.stop();
   enableBanking.stop();
-  homeAssistantEvents.close();
   server.close(async () => {
     await database.close().catch((error) => console.error("PostgreSQL-Verbindung konnte nicht sauber geschlossen werden:", error));
     process.exit(0);
