@@ -15,7 +15,7 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
   assert.match(app, /budgetSummaryCard/);
-  assert.match(app, /eyebrow: "BUDGETRECHNUNG"/);
+  assert.match(app, /eyebrow: "BUDGETPLAN"/);
   assert.match(app, /eyebrow: "ERFASST"/);
   assert.match(app, /eyebrow: "BANKSTAND"/);
   assert.match(app, /eyebrow: "PROGNOSE"/);
@@ -33,9 +33,9 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /const actualClosingBalance = n26Balance \?\?/);
   assert.match(app, /N26-Abgleich offen/);
   assert.match(app, /n26Accounts\.map/);
-  assert.match(app, /Entspricht dem N26-Monatsendstand/);
+  assert.match(app, /Erfasstes Ergebnis inklusive Übertrag/);
   assert.doesNotMatch(app, /function cumulativeActualBalanceThrough/);
-  assert.match(app, /Planüberschuss im Budget/);
+  assert.match(app, /Geplanter Monatsendstand/);
   assert.match(app, /reconciledN26MovementForCalendarMonth/);
   assert.match(app, /actionTone: "alert"/);
   assert.match(app, /actionTone: "success"/);
@@ -57,8 +57,8 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /Boolean\(item\.excludeFromPlan\)/);
   assert.match(app, /n26MerchantKey/);
   assert.match(app, /von\\s\+\.\+\\s\+nach/);
-  assert.match(app, /Prognose Monatsende/);
-  assert.match(app, /Ergebnis inklusive Übertrag/);
+  assert.match(app, /Prognose N26-Monatsende/);
+  assert.match(app, /Voraussichtlicher N26-Stand/);
   assert.match(app, /Bank-Startsaldo/);
   assert.doesNotMatch(app, /N26-Stand zu Monatsbeginn/);
   assert.match(app, /monthTransactionCount/);
