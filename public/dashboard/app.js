@@ -682,7 +682,7 @@
   function budgetSummaryCard({ tone = "", eyebrow, title, copy, rows = [], totalLabel, totalValue, totalNote = "" }) {
     return `<article class="budget-summary-card ${tone}">
       <header class="budget-summary-header"><span>${escapeHtml(eyebrow)}</span><h2>${escapeHtml(title)}</h2><p>${escapeHtml(copy)}</p></header>
-      <div class="budget-summary-rows">${rows.map((row) => `<div class="budget-summary-row"><div><strong>${escapeHtml(row.label)}</strong>${row.note ? `<span>${escapeHtml(row.note)}</span>` : ""}${row.action ? `<button class="summary-action" data-action="${escapeHtml(row.action)}">${escapeHtml(row.actionLabel || "Anzeigen")}</button>` : ""}</div><b>${escapeHtml(row.value)}</b></div>`).join("")}</div>
+      <div class="budget-summary-rows">${rows.map((row) => `<div class="budget-summary-row"><div><strong>${escapeHtml(row.label)}</strong>${row.note ? `<span>${escapeHtml(row.note)}</span>` : ""}${row.action ? `<button class="button button-soft summary-action" data-action="${escapeHtml(row.action)}">${escapeHtml(row.actionLabel || "Anzeigen")}</button>` : ""}</div><b>${escapeHtml(row.value)}</b></div>`).join("")}</div>
       <div class="budget-summary-total"><div><span>${escapeHtml(totalLabel)}</span>${totalNote ? `<small>${escapeHtml(totalNote)}</small>` : ""}</div><strong>${escapeHtml(totalValue)}</strong></div>
     </article>`;
   }
@@ -959,8 +959,13 @@
 
   function unassignedN26Panel(transactions) {
     if (transactions === null) return "";
-    const rows = transactions.map((transaction) => `<tr><td>${escapeHtml(shortDate(transaction.booking_date || transaction.value_date))}</td><td>${escapeHtml(transaction.counterparty || transaction.remittance || "N26-Buchung")}</td><td>${escapeHtml(transaction.account_name || "N26-Konto")}</td><td class="number-cell">− ${money(Math.abs(Number(transaction.amount || 0)))}</td></tr>`).join("") || `<tr class="empty-row"><td colspan="4"><div class="empty-state"><strong>Keine offenen N26-Ausgaben gefunden.</strong></div></td></tr>`;
-    return `<section class="panel unassigned-n26-panel"><div class="panel-header"><div><h2 class="panel-title">Noch nicht zugeordnete N26-Buchungen</h2><p class="panel-copy">Diese Ausgaben sind im N26-Bankstand, aber noch keinem Haushaltsplan-Posten zugeordnet.</p></div><button class="button button-soft" data-action="close-unassigned-n26">Schließen</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Buchung</th><th>Konto</th><th>Betrag</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+    const rows = transactions.map((transaction) => {
+      const externalId = String(transaction.external_id || "");
+      const date = String(transaction.booking_date || transaction.value_date || "");
+      const description = transaction.counterparty || transaction.remittance || "N26-Buchung";
+      return `<tr data-unassigned-n26-row="${escapeHtml(externalId)}"><td>${escapeHtml(shortDate(date))}</td><td><input class="cell-input" value="${escapeHtml(description)}" data-unassigned-n26-field="name" aria-label="Beschreibung" /></td><td><select class="cell-input is-plan category-select" data-unassigned-n26-field="category" aria-label="Kategorie">${data.categories.map((category) => `<option value="${escapeHtml(category)}"${category === "Sonstiges" ? " selected" : ""}>${escapeHtml(category)}</option>`).join("")}</select></td><td class="number-cell">− ${money(Math.abs(Number(transaction.amount || 0)))}</td><td><button class="button button-soft" data-action="assign-unassigned-n26" data-transaction-id="${escapeHtml(externalId)}">Übernehmen</button></td></tr>`;
+    }).join("") || `<tr class="empty-row"><td colspan="5"><div class="empty-state"><strong>Keine offenen N26-Ausgaben gefunden.</strong></div></td></tr>`;
+    return `<section class="panel unassigned-n26-panel"><div class="panel-header"><div><h2 class="panel-title">Noch nicht zugeordnete N26-Buchungen</h2><p class="panel-copy">Beschreibung und Kategorie anpassen und anschließend direkt als bezahlte Ausgabe übernehmen.</p></div><button class="button button-soft" data-action="close-unassigned-n26">Schließen</button></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Betrag</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
 
   function renderMonth() {
@@ -1910,6 +1915,31 @@
     } else if (action === "close-unassigned-n26") {
       ui.unassignedN26Transactions = null;
       renderShell();
+    } else if (action === "assign-unassigned-n26") {
+      const transaction = (ui.unassignedN26Transactions || []).find((item) => String(item.external_id || "") === button.dataset.transactionId);
+      const row = button.closest("[data-unassigned-n26-row]");
+      if (!transaction || !row) return;
+      const name = row.querySelector('[data-unassigned-n26-field="name"]')?.value.trim() || transaction.counterparty || transaction.remittance || "N26-Buchung";
+      const category = row.querySelector('[data-unassigned-n26-field="category"]')?.value || "Sonstiges";
+      const month = ensureMonth(ui.month);
+      month.manualExpenses.push({
+        id: `n26-expense-${transaction.external_id}`,
+        date: String(transaction.booking_date || transaction.value_date || ""),
+        name,
+        category,
+        amount: Math.abs(Number(transaction.amount || 0)),
+        actual: Math.abs(Number(transaction.amount || 0)),
+        status: "Bezahlt",
+        note: String(transaction.remittance || "").trim().slice(0, 500),
+        bankingProvider: "N26",
+        bankingTransactionId: String(transaction.external_id),
+        bankingAccount: String(transaction.account_name || ""),
+      });
+      if (!data.categories.includes(category)) data.categories.push(category);
+      queueSave();
+      ui.unassignedN26Transactions = unassignedN26TransactionsForMonth();
+      renderShell();
+      showToast("N26-Buchung wurde als bezahlte Ausgabe übernommen.");
     } else if (action === "sync-n26-fixed") {
       button.disabled = true;
       showToast(`N26-Umsätze für ${MONTHS[ui.month]} werden abgeglichen …`);
