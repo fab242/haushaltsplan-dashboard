@@ -577,12 +577,15 @@ export function replaceMonthExpensesWithN26(source, transactions, { year, month,
     .sort((left, right) => transactionDate(left).localeCompare(transactionDate(right))
       || String(left.external_id).localeCompare(String(right.external_id)));
   const target = ensureMonth(data, monthKey);
+  const existingCategories = new Map(target.manualExpenses
+    .filter((expense) => expense.bankingProvider === "N26" && expense.bankingTransactionId)
+    .map((expense) => [String(expense.bankingTransactionId), expense.category]));
   const removed = target.manualExpenses.length;
   target.manualExpenses = importedTransactions.map((transaction) => ({
     id: `n26-expense-${transaction.external_id}`,
     date: transactionDate(transaction),
     name: expenseName(transaction),
-    category: "Sonstiges",
+    category: existingCategories.get(String(transaction.external_id)) || "Sonstiges",
     amount: Math.abs(Number(transaction.amount)),
     actual: Math.abs(Number(transaction.amount)),
     status: "Bezahlt",
