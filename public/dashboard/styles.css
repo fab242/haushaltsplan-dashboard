@@ -2564,3 +2564,11 @@ body {
 .unassigned-n26-panel {
   margin-bottom: 32px;
 }
+
+
+/* Erfolgreicher Abgleich muss auch in kompakten Karten klar grün bleiben. */
+.summary-action.button-cash {
+  border-color: #83c7a0;
+  background: #dcf3e5;
+  color: #17643b;
+}
