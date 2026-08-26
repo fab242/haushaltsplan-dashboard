@@ -95,9 +95,16 @@ textarea:focus-visible {
   top: 0;
   align-self: start;
   display: flex;
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
   flex-direction: column;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  z-index: 20;
   padding: 24px 18px 18px;
   background:
     radial-gradient(circle at 18% 8%, rgba(91, 178, 140, 0.22), transparent 26%),
@@ -1740,7 +1747,12 @@ textarea:focus-visible {
 
   .sidebar {
     position: relative;
+    top: auto;
+    align-self: stretch;
     height: auto;
+    max-height: none;
+    overflow-y: visible;
+    scrollbar-gutter: auto;
     padding: 16px;
   }
 

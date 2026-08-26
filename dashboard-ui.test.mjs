@@ -73,6 +73,15 @@ test("Dashboard reagiert auf die tatsächlich verfügbare Inhaltsbreite", () => 
   assert.match(styles, /grid-template-columns:\s*clamp\(220px, 14vw, 280px\) minmax\(0, 1fr\)/);
 });
 
+test("Desktop-Seitenleiste bleibt beim Scrollen sichtbar", () => {
+  const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
+  assert.ok(styles.includes("position: sticky;"));
+  assert.ok(styles.includes("align-self: start;"));
+  assert.ok(styles.includes("height: 100dvh;"));
+  assert.ok(styles.includes("overflow-y: auto;"));
+  assert.match(styles, /@media \(max-width: 900px\)[\s\S]*\.sidebar\s*\{[\s\S]*position:\s*relative/);
+});
+
 test("Typ-Dropdown nutzt das Soft-UI-Design statt des Browser-Standards", () => {
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
   assert.match(styles, /\.cell-select\s*\{/);
