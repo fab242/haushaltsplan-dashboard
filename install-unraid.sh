@@ -89,10 +89,16 @@ $COMPOSE build --no-cache
 $COMPOSE up -d --force-recreate
 
 WEBUI_LABEL="$(docker inspect -f '{{ index .Config.Labels "net.unraid.docker.webui" }}' haushaltsplan-dashboard 2>/dev/null || true)"
+ICON_LABEL="$(docker inspect -f '{{ index .Config.Labels "net.unraid.docker.icon" }}' haushaltsplan-dashboard 2>/dev/null || true)"
 if [ "$WEBUI_LABEL" = "http://[IP]:[PORT:7777]/" ]; then
   echo "Unraid-WebUI-Link ist im Container hinterlegt."
 else
   echo "Warnung: Das Unraid-WebUI-Label konnte nicht bestätigt werden." >&2
+fi
+if [ "$ICON_LABEL" = "http://[IP]:[PORT:7777]/dashboard/unraid-icon.png" ]   && docker exec haushaltsplan-dashboard test -s /app/public/dashboard/unraid-icon.png 2>/dev/null; then
+  echo "Unraid-Containerlogo ist im Container hinterlegt."
+else
+  echo "Warnung: Das Unraid-Containerlogo konnte nicht bestätigt werden." >&2
 fi
 
 echo ""
