@@ -11,12 +11,11 @@ test("Fixkostenstatus zeigt das Zahlungsdatum im Statusfeld", () => {
   assert.match(styles, /\.fixed-payment-status\.is-paid \.status-select/);
 });
 
-test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Prognose getrennt", () => {
+test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
   assert.match(app, /budgetSummaryCard/);
   assert.match(app, /eyebrow: "BUDGETPLAN"/);
-  assert.match(app, /eyebrow: "ERFASST"/);
   assert.match(app, /eyebrow: "BANKSTAND"/);
   assert.match(app, /eyebrow: "PROGNOSE"/);
   assert.match(app, /function forecastForMonth/);
@@ -33,9 +32,7 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /const recordedNet = summary\.hasActual/);
   assert.match(app, /N26-Abgleich offen/);
   assert.match(app, /n26Accounts\.map/);
-  assert.match(app, /Erfasste Buchungen/);
-  assert.match(app, /Netto erfasst/);
-  assert.match(app, /const recordedNet = summary\.hasActual/);
+  assert.doesNotMatch(app, /Erfasste Buchungen/);
   assert.doesNotMatch(app, /Abweichung zum N26-Bankstand/);
   assert.doesNotMatch(app, /function cumulativeActualBalanceThrough/);
   assert.match(app, /Geplanter Monatsendstand/);
