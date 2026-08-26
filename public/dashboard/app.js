@@ -1994,7 +1994,25 @@
     showToast(migrated ? `Startdaten wiederhergestellt; ${migrated} Einmalposten wurden in Monate übernommen.` : "Startdaten wurden wiederhergestellt.");
   }
 
+  function toggleCollapsiblePanel(panel) {
+    const button = panel?.querySelector(":scope > .panel-header > .panel-collapse-button");
+    if (!panel || !button) return;
+    const collapsed = panel.classList.toggle("is-collapsed");
+    button.textContent = collapsed ? "⌄" : "⌃";
+    const stored = new Set(JSON.parse(localStorage.getItem("haushaltsplan-collapsed-panels") || "[]"));
+    if (collapsed) stored.add(button.dataset.panelKey); else stored.delete(button.dataset.panelKey);
+    localStorage.setItem("haushaltsplan-collapsed-panels", JSON.stringify([...stored]));
+    button.setAttribute("aria-expanded", String(!collapsed));
+    button.setAttribute("aria-label", `${button.closest(".panel-header")?.querySelector(".panel-title")?.textContent.trim() || "Kachel"} ${collapsed ? "ausklappen" : "einklappen"}`);
+  }
+
   root.addEventListener("click", async (event) => {
+    const header = event.target.closest(".panel.is-collapsible > .panel-header");
+    const interactive = event.target.closest("button, input, select, textarea, a, label");
+    if (header && !interactive) {
+      toggleCollapsiblePanel(header.closest(".panel"));
+      return;
+    }
     const button = event.target.closest("button, tr[data-action]");
     if (!button) return;
     if (button.dataset.view) {
@@ -2013,15 +2031,7 @@
     }
     const action = button.dataset.action;
     if (action === "toggle-panel") {
-      const panel = button.closest(".panel");
-      if (!panel) return;
-      const collapsed = panel.classList.toggle("is-collapsed");
-      button.textContent = collapsed ? "⌄" : "⌃";
-      const stored = new Set(JSON.parse(localStorage.getItem("haushaltsplan-collapsed-panels") || "[]"));
-      if (collapsed) stored.add(button.dataset.panelKey); else stored.delete(button.dataset.panelKey);
-      localStorage.setItem("haushaltsplan-collapsed-panels", JSON.stringify([...stored]));
-      button.setAttribute("aria-expanded", String(!collapsed));
-      button.setAttribute("aria-label", `${button.closest(".panel-header")?.querySelector(".panel-title")?.textContent.trim() || "Kachel"} ${collapsed ? "ausklappen" : "einklappen"}`);
+      toggleCollapsiblePanel(button.closest(".panel"));
     } else if (action === "scan-receipt") {
       root.querySelector("[data-receipt-input]")?.click();
     } else if (action === "cancel-receipt") {
