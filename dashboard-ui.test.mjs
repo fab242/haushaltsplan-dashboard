@@ -39,6 +39,9 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.match(app, /hasOpenN26Transactions/);
   assert.match(app, /forecastN26Adjustment = hasOpenN26Transactions/);
   assert.match(app, /forecastN26Adjustment/);
+  assert.match(app, /remainingLoanExpenses/);
+  assert.match(app, /Noch offene Kreditraten/);
+  assert.match(app, /remainingFixedExpenses/);
   assert.match(app, /N26-Abgleich offen/);
   assert.match(app, /Buchungen anzeigen/);
   assert.match(app, /actionTone: "alert"/);
