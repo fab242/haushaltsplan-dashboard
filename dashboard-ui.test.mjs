@@ -95,6 +95,16 @@ test("Einmalige Einnahmen werden nur nach ausdrücklicher Auswahl eingeplant", (
   assert.match(app, /type === "Umbuchung"/);
 });
 
+test("Aufklappbare Kacheln lassen sich über die gesamte Kopfzeile bedienen", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
+  assert.match(app, /function toggleCollapsiblePanel/);
+  assert.match(app, /event\.target\.closest\("\.panel\.is-collapsible > \.panel-header"\)/);
+  assert.match(app, /header && !interactive/);
+  assert.match(app, /toggleCollapsiblePanel\(header\.closest\("\.panel"\)\)/);
+  assert.match(styles, /\.panel\.is-collapsible > \.panel-header\s*\{\s*cursor:\s*pointer/);
+});
+
 test("Dashboard reagiert auf die tatsächlich verfügbare Inhaltsbreite", () => {
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
   assert.match(styles, /container-name:\s*dashboard-content/);
