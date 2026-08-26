@@ -670,12 +670,12 @@ textarea:focus-visible {
 .month-grid-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(300px, 0.75fr);
-  gap: 18px;
-  margin-bottom: 20px;
+  gap: 28px;
+  margin-bottom: 30px;
 }
 
 .month-grid-layout {
-  grid-template-columns: minmax(0, 1.7fr) minmax(340px, 0.9fr);
+  grid-template-columns: minmax(0, 1.7fr) minmax(360px, 0.9fr);
   align-items: start;
 }
 
@@ -685,13 +685,13 @@ textarea:focus-visible {
   display: grid;
   min-width: 0;
   align-content: start;
-  gap: 18px;
+  gap: 28px;
 }
 
 .stack {
   display: grid;
   min-width: 0;
-  gap: 18px;
+  gap: 28px;
 }
 
 .panel {

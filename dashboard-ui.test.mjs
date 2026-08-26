@@ -37,6 +37,9 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.match(app, /reconciledN26MovementForCalendarMonth/);
   assert.match(app, /actionTone: "alert"/);
   assert.match(app, /actionTone: "success"/);
+  assert.match(app, /alreadyCategorizedN26Expense/);
+  assert.match(app, /openN26Transactions/);
+  assert.match(app, /Keine offenen N26-Buchungen in diesem Monat/);
   assert.match(app, /forecastN26Adjustment/);
   assert.match(app, /show-unassigned-n26/);
   assert.match(app, /Noch nicht zugeordnete N26-Buchungen/);
@@ -53,6 +56,7 @@ test("Monatsansicht erklärt Budgetplan, erfasste Buchungen, Bankstand und Progn
   assert.doesNotMatch(app, /N26-Stand zu Monatsbeginn/);
   assert.match(app, /monthTransactionCount/);
   assert.match(styles, /\.budget-summary-grid/);
+  assert.match(styles, /\.month-grid-layout[\s\S]*gap: 28px/);
   assert.match(styles, /\.budget-summary-card/);
 });
 

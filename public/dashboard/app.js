@@ -1003,6 +1003,30 @@
     return /\b(?:\d+\s*x\s*)?aufrundungsregel\b|\beinkommensverteiler\b|\bvon\s+.+\s+nach\s+.+\b/i.test(value);
   }
 
+  function alreadyCategorizedN26Expense(transaction, period) {
+    const date = String(transaction.booking_date || transaction.value_date || "");
+    const amount = Math.abs(Number(transaction.amount || 0));
+    const merchant = n26MerchantKey(transaction);
+    const samePayment = (name, value, paymentDate) => {
+      const candidate = n26MerchantKey({ counterparty: name });
+      const sameMerchant = merchant && candidate && (merchant === candidate || merchant.includes(candidate) || candidate.includes(merchant));
+      return sameMerchant && String(paymentDate || "").slice(0, 10) === date.slice(0, 10)
+        && Math.abs(Math.abs(Number(value || 0)) - amount) < 0.005;
+    };
+    const month = data.months?.[period];
+    if (!month) return false;
+    if ((month.manualExpenses || []).some((item) => samePayment(item.name, item.actual ?? item.amount, item.paymentDate || item.date))) return true;
+    for (const item of data.fixedCosts || []) {
+      const record = month.actuals?.fixed?.[item.id];
+      if (record?.status === "Bezahlt" && samePayment(item.name, record.actual, record.paymentDate)) return true;
+    }
+    for (const item of data.loans || []) {
+      const record = month.actuals?.loans?.[item.id];
+      if (record?.status === "Bezahlt" && samePayment(item.name, record.actual, record.paymentDate)) return true;
+    }
+    return false;
+  }
+
   function unassignedN26TransactionsForMonth() {
     const period = `${data.settings.planYear}-${pad(ui.month + 1)}`;
     const assigned = assignedN26TransactionIds();
@@ -1013,7 +1037,8 @@
         && date.startsWith(period)
         && !/PEND|PDNG|INFO|CANC|RJCT|REJECT|REVOK/i.test(String(transaction.status || ""))
         && !isInternalN26Transfer(transaction)
-        && !assigned.has(String(transaction.external_id || ""));
+        && !assigned.has(String(transaction.external_id || ""))
+        && !alreadyCategorizedN26Expense(transaction, period);
     });
   }
 
@@ -1072,6 +1097,7 @@
     const bankReconciliationDifference = n26PeriodAvailable
       ? Math.round((Number(n26Budget.monthMovement || 0) - reconciledN26Movement) * 100) / 100
       : null;
+    const openN26Transactions = ui.banking ? unassignedN26TransactionsForMonth() : null;
     const n26Accounts = Array.isArray(n26Budget?.accounts)
       ? n26Budget.accounts.filter((account) => Math.abs(Number(account.balance || 0)) >= 0.005)
       : [];
@@ -1182,21 +1208,27 @@
           ...(carryover === null ? [] : [{ label: `Übertrag aus ${previousPeriodLabel}`, value: money(carryover), note: `Manueller Startwert ab ${data.settings.carryoverBaseline.period}` }]),
           { label: "Einnahmen erhalten", value: summary.hasActual ? money(summary.incomeActual) : "Noch offen", note: `Regelmäßig ${money(summary.recurringIncomeActual)} · Einmalig ${money(summary.oneOffIncomeActual)}` },
           { label: "Ausgaben bezahlt", value: summary.hasActual ? `− ${money(summary.expenseActual)}` : "Noch offen", note: `Fix ${money(summary.fixedActual)} · Kredite ${money(summary.loanActual)} · Weitere ${money(summary.otherActual)}` },
-          ...(bankReconciliationDifference === null ? [] : Math.abs(bankReconciliationDifference) < 0.005 ? [{
+          ...(n26PeriodAvailable && openN26Transactions === null ? [{
             label: "N26-Abgleich",
-            value: "Erledigt",
-            note: "Alle N26-Buchungen dieses Monats sind zugeordnet",
+            value: "Wird geprüft …",
+            note: "Die gespeicherten N26-Buchungen werden abgeglichen.",
             action: "show-unassigned-n26",
             actionLabel: "Buchungen anzeigen",
-            actionTone: "success",
-          }] : [{
+          }] : openN26Transactions?.length ? [{
             label: "N26-Abgleich offen",
-            value: money(bankReconciliationDifference),
-            note: "Diese N26-Buchungen sind im Bankstand enthalten, aber noch nicht im Haushaltsplan zugeordnet",
+            value: `${openN26Transactions.length} ${openN26Transactions.length === 1 ? "Buchung" : "Buchungen"}`,
+            note: "Nur Buchungen, die noch nicht als Ausgabe, Fixkosten oder Kreditrate gespeichert sind.",
             action: "show-unassigned-n26",
             actionLabel: "Buchungen anzeigen",
             actionTone: "alert",
-          }]),
+          }] : n26PeriodAvailable ? [{
+            label: "N26-Abgleich",
+            value: "Erledigt",
+            note: "Keine offenen N26-Buchungen in diesem Monat.",
+            action: "show-unassigned-n26",
+            actionLabel: "Buchungen anzeigen",
+            actionTone: "success",
+          }] : []),
         ],
         totalLabel: carryover === null ? "Monatsergebnis" : "Ergebnis inklusive Übertrag",
         totalValue: actualClosingBalance === null ? "Noch nicht verfügbar" : money(actualClosingBalance),
@@ -2196,7 +2228,7 @@
       ui.view = "month";
       renderShell();
       ui.n26Budget = null;
-      await loadN26Budget();
+      await Promise.all([loadN26Budget(), loadBanking()]);
       renderShell();
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else if (action === "add-manual-income") {
@@ -2515,6 +2547,9 @@
       loadN26Budget().then(() => {
         if (ui.view === "month") renderShell();
       });
+      loadBanking().then(() => {
+        if (ui.view === "month") renderShell();
+      }).catch(() => {});
       if (bankingResult) {
         loadBanking({ providers: true }).then(() => {
           renderShell();
