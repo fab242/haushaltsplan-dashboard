@@ -1517,6 +1517,7 @@
       <strong>${configured ? "Enable Banking ist eingerichtet" : "Enable Banking ist noch nicht eingerichtet"}</strong>
       <span>${configured ? `Privater AIS-Zugang · automatischer Abruf alle ${escapeHtml(banking.syncMinutes)} Minuten` : "Folge der beiliegenden Anleitung und ergänze anschließend die .env-Datei."}</span>
     </div></div>${banking.lastError ? `<div class="notice is-warning">${escapeHtml(banking.lastError)}</div>` : ""}${ui.bankingTestResult ? `<div class="notice ${ui.bankingTestResult.ok ? "is-success" : "is-warning"}">${ui.bankingTestResult.ok ? `✓ API-Verbindung funktioniert (${ui.bankingTestResult.durationMs} ms).` : escapeHtml(ui.bankingTestResult.error)}</div>` : ""}</div></section>
+    <div class="banking-page-stack">
     <section class="banking-layout">
       <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Verbundene Banken</h2><p class="panel-copy">Einwilligungen können hier lokal getrennt und zusätzlich bei der Bank widerrufen werden.</p></div></div><div class="panel-body bank-session-list">${sessionCards}</div></article>
       <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Bank hinzufügen</h2><p class="panel-copy">Die Anmeldung findet direkt bei deiner Bank statt. PIN und TAN werden nicht im Dashboard gespeichert.</p></div></div><div class="panel-body">
@@ -1527,7 +1528,8 @@
     <section class="panel"><div class="panel-header transaction-panel-header"><div><h2 class="panel-title">Neueste Umsätze</h2><p class="panel-copy">${filteredTransactions.length} von ${transactions.length} gespeicherten Buchungen im ausgewählten Zeitraum.</p></div><div class="transaction-period-filter">
       <label><span>Jahr</span><select class="field-select" data-banking-transaction-year${periods.years.length ? "" : " disabled"}>${periods.years.map((year) => `<option value="${year}"${year === ui.bankingTransactionYear ? " selected" : ""}>${year}</option>`).join("") || '<option value="">–</option>'}</select></label>
       <label><span>Monat</span><select class="field-select" data-banking-transaction-month${periods.months.length ? "" : " disabled"}>${periods.months.map((month) => `<option value="${month}"${month === ui.bankingTransactionMonth ? " selected" : ""}>${MONTHS[Number(month) - 1]}</option>`).join("") || '<option value="">–</option>'}</select></label>
-    </div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Konto</th><th>Gegenpartei</th><th>Verwendungszweck</th><th>Betrag</th></tr></thead><tbody>${transactionRows}</tbody></table></div></section>`;
+    </div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Konto</th><th>Gegenpartei</th><th>Verwendungszweck</th><th>Betrag</th></tr></thead><tbody>${transactionRows}</tbody></table></div></section>
+    </div>`;
   }
 
   function invoiceDateValue(value) {

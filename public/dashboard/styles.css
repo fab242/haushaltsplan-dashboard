@@ -2235,6 +2235,16 @@ body {
   gap: 20px;
 }
 
+.banking-page-stack {
+  display: grid;
+  gap: 28px;
+}
+
+.banking-page-stack {
+  display: grid;
+  gap: 28px;
+}
+
 .bank-session-list {
   display: grid;
   gap: 12px;
