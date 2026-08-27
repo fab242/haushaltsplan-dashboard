@@ -1030,7 +1030,7 @@
     return false;
   }
 
-  function unassignedN26TransactionsForMonth() {
+  function unassignedN26TransactionsForMonth({ includeKnownCategories = true } = {}) {
     const period = `${data.settings.planYear}-${pad(ui.month + 1)}`;
     const assigned = assignedN26TransactionIds();
     return (ui.banking?.transactions || []).filter((transaction) => {
@@ -1041,12 +1041,16 @@
         && !/PEND|PDNG|INFO|CANC|RJCT|REJECT|REVOK/i.test(String(transaction.status || ""))
         && !isInternalN26Transfer(transaction)
         && !assigned.has(String(transaction.external_id || ""))
-        && !alreadyCategorizedN26Expense(transaction, period);
+        && !alreadyCategorizedN26Expense(transaction, period)
+        // Bekannte Händler werden beim Laden automatisch übernommen. Sie dürfen
+        // in der Zwischenzeit weder als offen angezeigt noch in die Prognose
+        // eingerechnet werden.
+        && (includeKnownCategories || n26CategoryFor(transaction) === "Sonstiges");
     });
   }
 
   async function adoptKnownN26Transactions() {
-    const candidates = unassignedN26TransactionsForMonth()
+    const candidates = unassignedN26TransactionsForMonth({ includeKnownCategories: true })
       .filter((transaction) => n26CategoryFor(transaction) !== "Sonstiges");
     if (!candidates.length) return 0;
     const snapshot = structuredClone(data);
@@ -1114,11 +1118,9 @@
     const previousPeriod = periodAtOffset(Number(data.settings.planYear), ui.month, -1);
     const carryover = carryoverForMonth(selectedPeriod.year, selectedPeriod.month);
     const plannedClosingBalance = carryover === null ? summary.balancePlan : carryover + summary.balancePlan;
-    const reconciledN26Movement = reconciledN26MovementForCalendarMonth(selectedPeriod.key);
-    const bankReconciliationDifference = n26PeriodAvailable
-      ? Math.round((Number(n26Budget.monthMovement || 0) - reconciledN26Movement) * 100) / 100
+    const openN26Transactions = ui.banking
+      ? unassignedN26TransactionsForMonth({ includeKnownCategories: false })
       : null;
-    const openN26Transactions = ui.banking ? unassignedN26TransactionsForMonth() : null;
     const n26Accounts = Array.isArray(n26Budget?.accounts)
       ? n26Budget.accounts.filter((account) => Math.abs(Number(account.balance || 0)) >= 0.005)
       : [];
@@ -1131,15 +1133,14 @@
       : "Nur gebuchte Ist-Werte; Gehalt vom Monatsende wird im folgenden Budgetmonat gezählt.";
     const forecast = forecastForMonth(ui.month);
     const hasOpenN26Transactions = Array.isArray(openN26Transactions) && openN26Transactions.length > 0;
-    const forecastN26Adjustment = hasOpenN26Transactions ? (bankReconciliationDifference ?? 0) : 0;
     const remainingForecastIncome = Math.max(0, Number(forecast.income || 0) - Number(summary.incomeActual || 0));
     const remainingFixedExpenses = sum(model.fixed.filter((item) => !item.paymentDate).map((item) => item.plan));
     const remainingLoanExpenses = sum(model.loans.filter((item) => !item.paymentDate).map((item) => item.plan));
     const remainingOtherExpenses = Math.max(0, Number(forecast.estimatedOther || 0) - Number(summary.otherActual || 0));
     const remainingForecastExpenses = Math.round((remainingFixedExpenses + remainingLoanExpenses + remainingOtherExpenses) * 100) / 100;
     const forecastClosingBalance = n26Balance === null
-      ? (carryover === null ? forecast.balance : carryover + forecast.balance) + forecastN26Adjustment
-      : Math.round((n26Balance + remainingForecastIncome - remainingForecastExpenses + forecastN26Adjustment) * 100) / 100;
+      ? (carryover === null ? forecast.balance : carryover + forecast.balance)
+      : Math.round((n26Balance + remainingForecastIncome - remainingForecastExpenses) * 100) / 100;
     const n26AccountLabel = n26Budget === null
       ? "N26-Salden werden geladen …"
       : n26Budget?.available
@@ -1227,11 +1228,6 @@
           ...(remainingFixedExpenses > 0 ? [{ label: "Noch offene Fixkosten", value: `− ${money(remainingFixedExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
           ...(remainingLoanExpenses > 0 ? [{ label: "Noch offene Kreditraten", value: `− ${money(remainingLoanExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
           ...(remainingOtherExpenses > 0 ? [{ label: "Noch erwartete weitere Ausgaben", value: `− ${money(remainingOtherExpenses)}`, note: "Schätzung abzüglich bereits erfasster weiterer Ausgaben." }] : []),
-          ...(hasOpenN26Transactions && Math.abs(forecastN26Adjustment) >= 0.005 ? [{
-            label: "Offene N26-Buchungen",
-            value: money(forecastN26Adjustment),
-            note: `${openN26Transactions.length} noch nicht zugeordnete Buchung${openN26Transactions.length === 1 ? "" : "en"}`,
-          }] : []),
           ...(hasOpenN26Transactions ? [{
             label: "N26-Abgleich offen",
             value: `${openN26Transactions.length} ${openN26Transactions.length === 1 ? "Buchung" : "Buchungen"}`,

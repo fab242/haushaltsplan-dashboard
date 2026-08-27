@@ -33,12 +33,12 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.doesNotMatch(app, /Abweichung zum N26-Bankstand/);
   assert.doesNotMatch(app, /function cumulativeActualBalanceThrough/);
   assert.match(app, /Geplanter Monatsendstand/);
-  assert.match(app, /reconciledN26MovementForCalendarMonth/);
   assert.match(app, /alreadyCategorizedN26Expense/);
   assert.match(app, /openN26Transactions/);
   assert.match(app, /hasOpenN26Transactions/);
-  assert.match(app, /forecastN26Adjustment = hasOpenN26Transactions/);
-  assert.match(app, /forecastN26Adjustment/);
+  assert.match(app, /includeKnownCategories = true/);
+  assert.match(app, /includeKnownCategories: false/);
+  assert.doesNotMatch(app, /forecastN26Adjustment/);
   assert.match(app, /remainingLoanExpenses/);
   assert.match(app, /Noch offene Kreditraten/);
   assert.match(app, /remainingFixedExpenses/);
