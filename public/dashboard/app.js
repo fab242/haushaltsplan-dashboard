@@ -1130,6 +1130,9 @@
       ? `Nur für ${MONTHS[selectedPeriod.month]} ${selectedPeriod.year} gesetzt`
       : "Nur gebuchte Ist-Werte; Gehalt vom Monatsende wird im folgenden Budgetmonat gezählt.";
     const forecast = forecastForMonth(ui.month);
+    // Die Prognose darf bereits gebuchte Ist-Ausgaben berücksichtigen, ohne sie
+    // mit dem Budgetplan zu vermischen. Die Abweichung wird unten ausdrücklich gezeigt.
+    const forecastExpenseDifference = Math.round((Number(forecast.expenses || 0) - Number(summary.expensePlan || 0)) * 100) / 100;
     const hasOpenN26Transactions = Array.isArray(openN26Transactions) && openN26Transactions.length > 0;
     const forecastN26Adjustment = hasOpenN26Transactions ? (bankReconciliationDifference ?? 0) : 0;
     const remainingForecastIncome = Math.max(0, Number(forecast.income || 0) - Number(summary.incomeActual || 0));
@@ -1222,8 +1225,13 @@
         rows: [
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
           { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Plan ${money(summary.incomePlan)} · bereits erfasst ${money(summary.incomeActual)}` },
-          { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.comparisonMonthCount ? `Ø aus ${forecast.comparisonMonthCount} Vormonaten` : "Planwert, weil noch keine Vergleichsmonate vorhanden sind" },
-          { label: "Gesamtausgaben prognostiziert", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
+          { label: "Weitere Ausgaben bis Monatsende", value: `− ${money(forecast.estimatedOther)}`, note: `Budgetplan ${money(summary.otherPlan)} · bereits als Ist erfasst ${money(summary.otherActual)}` },
+          { label: "Ausgaben bis Monatsende erwartet", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
+          ...(Math.abs(forecastExpenseDifference) >= 0.005 ? [{
+            label: forecastExpenseDifference > 0 ? "Mehr als im Budgetplan" : "Unter dem Budgetplan",
+            value: `${forecastExpenseDifference > 0 ? "− " : "+ "}${money(Math.abs(forecastExpenseDifference))}`,
+            note: "Bereits gebuchte Ist-Ausgaben verändern die Prognose, aber nicht den Budgetplan.",
+          }] : []),
           ...(remainingFixedExpenses > 0 ? [{ label: "Noch offene Fixkosten", value: `− ${money(remainingFixedExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
           ...(remainingLoanExpenses > 0 ? [{ label: "Noch offene Kreditraten", value: `− ${money(remainingLoanExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
           ...(remainingOtherExpenses > 0 ? [{ label: "Noch erwartete weitere Ausgaben", value: `− ${money(remainingOtherExpenses)}`, note: "Schätzung abzüglich bereits erfasster weiterer Ausgaben." }] : []),
