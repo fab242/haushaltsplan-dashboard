@@ -486,7 +486,11 @@
       .map((item) => ({ ...item, kind: "manualExpense", plan: num(item.amount) ?? 0, actual: num(item.actual), excludeFromPlan: Boolean(item.excludeFromPlan) }));
 
     const actualValues = [
-      ...income.filter((item) => !item.excludeFromActual).map((item) => item.actual),
+      ...income
+        .filter((item) => item.kind === "manualIncome"
+          ? !item.excludeFromActual
+          : item.status === "Erhalten" && Boolean(item.paymentDate))
+        .map((item) => item.actual),
       ...fixed.map((item) => item.actual),
       ...loans.map((item) => item.actual),
       ...other.map((item) => item.actual),
