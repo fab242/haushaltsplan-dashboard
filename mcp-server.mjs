@@ -1,9 +1,10 @@
 import readline from "node:readline";
+import { readFile } from "node:fs/promises";
 import pg from "pg";
 
 const { Pool } = pg;
 const SERVER_NAME = "haushaltsplan-lesezugriff";
-const SERVER_VERSION = "1.3.50";
+const SERVER_VERSION = String(JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8")).version || "unbekannt");
 const MAX_TRANSACTIONS = 100;
 
 function required(name) {
@@ -141,9 +142,20 @@ async function n26Balances(pool) {
   };
 }
 
+const readOnlySecurity = {
+  annotations: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: false,
+  },
+  securitySchemes: [{ type: "noauth" }],
+  _meta: { securitySchemes: [{ type: "noauth" }] },
+};
+
 const tools = [
   {
     name: "budgetplan_erklaeren",
+    ...readOnlySecurity,
     description: "Liest die Plan-Einnahmen, Plan-Ausgaben und ihre einzelnen Quellen für einen Monat. Schreibzugriff ist ausgeschlossen.",
     inputSchema: {
       type: "object",
@@ -154,6 +166,7 @@ const tools = [
   },
   {
     name: "n26_umsätze_lesen",
+    ...readOnlySecurity,
     description: "Liest höchstens 100 bereits gespeicherte, nicht-pendente N26-Umsätze eines Monats. Schreibzugriff ist ausgeschlossen.",
     inputSchema: {
       type: "object",
@@ -167,6 +180,7 @@ const tools = [
   },
   {
     name: "n26_salden_lesen",
+    ...readOnlySecurity,
     description: "Liest die zuletzt synchronisierten N26-Kontosalden. Schreibzugriff ist ausgeschlossen.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
