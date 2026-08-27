@@ -54,6 +54,8 @@ services:
     restart: unless-stopped
     user: "${PUID:-99}:${PGID:-100}"
     command: ["sh", "-c", "while :; do sleep 86400; done"]
+    healthcheck:
+      disable: true
     environment:
       TZ: "${TZ:-Europe/Berlin}"
       MCP_PGHOST: "${MCP_PGHOST:-}"
