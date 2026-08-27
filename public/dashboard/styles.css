@@ -548,7 +548,7 @@ textarea:focus-visible {
 .budget-summary-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
-  gap: 16px;
+  gap: 28px;
   margin-bottom: 22px;
 }
 
