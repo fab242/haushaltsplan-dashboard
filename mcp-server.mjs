@@ -70,22 +70,89 @@ function compactPlanItem(item) {
   };
 }
 
-async function readState(pool) {
-  const result = await pool.query("SELECT data, updated_at FROM haushaltsplan_state WHERE id = 1");
-  if (!result.rowCount) throw new Error("Kein Haushaltsplan-Datensatz gefunden.");
-  return { data: result.rows[0].data, updatedAt: result.rows[0].updated_at };
+function periodParts(key) {
+  const [year, month] = key.split("-").map(Number);
+  return { year, month: month - 1 };
+}
+
+function periodAtOffset(year, monthIndex, offset) {
+  const serial = year * 12 + monthIndex + offset;
+  return { year: Math.floor(serial / 12), month: ((serial % 12) + 12) % 12 };
+}
+
+function recurringAmountForBudgetMonth(item, budgetKey) {
+  let amount = plannedAmount(item);
+  for (const change of Array.isArray(item?.amountSchedule) ? item.amountSchedule : []) {
+    if (String(change?.from || "") > budgetKey) break;
+    const next = Number(change?.amount);
+    if (Number.isFinite(next)) amount = next;
+  }
+  return amount;
+}
+
+function fixedCostIntervalMonths(frequency) {
+  return ({ monthly: 1, quarterly: 3, semiannual: 6, yearly: 12 })[frequency] || 1;
+}
+
+function fixedCostDueInMonth(item, year, monthIndex) {
+  const frequency = ["monthly", "quarterly", "semiannual", "yearly"].includes(item?.frequency)
+    ? item.frequency : "monthly";
+  const firstDue = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(String(item?.firstDue || ""));
+  if (!firstDue) return frequency === "monthly";
+  const startSerial = Number(firstDue[1]) * 12 + Number(firstDue[2]) - 1;
+  const targetSerial = Number(year) * 12 + monthIndex;
+  const difference = targetSerial - startSerial;
+  return difference >= 0 && difference % fixedCostIntervalMonths(frequency) === 0;
+}
+
+function sum(items) {
+  return Math.round(items.reduce((total, item) => total + plannedAmount(item), 0) * 100) / 100;
+}
+
+function manualIncomeIsInPlan(item) {
+  const type = String(item?.type || "");
+  return type !== "Bargeld" && type !== "Umbuchung" && !item?.excludeFromActual && item?.includeInPlan === true;
 }
 
 async function budgetPlan(pool, args) {
   const key = monthKey(args.month);
+  const { year, month: monthIndex } = periodParts(key);
   const { data, updatedAt } = await readState(pool);
   const month = data.months?.[key] || {};
-  const recurringIncome = Array.isArray(data.recurringIncome) ? data.recurringIncome.map(compactPlanItem) : [];
-  const oneTimeIncome = Array.isArray(month.manualIncome) ? month.manualIncome.map(compactPlanItem) : [];
-  const fixedCosts = Array.isArray(data.fixedCosts) ? data.fixedCosts.map(compactPlanItem) : [];
+
+  const recurringIncome = (Array.isArray(data.recurringIncome) ? data.recurringIncome : [])
+    .filter((item) => {
+      const availabilityOffset = item?.availabilityOffset === 0 ? 0 : 1;
+      const paymentPeriod = periodAtOffset(year, monthIndex, -availabilityOffset);
+      return item?.frequency !== "quarterly"
+        || (Array.isArray(data.settings?.quarterMonths) ? data.settings.quarterMonths : [3, 6, 9, 12])
+          .includes(paymentPeriod.month + 1);
+    })
+    .map((item) => ({ ...compactPlanItem(item), amount: recurringAmountForBudgetMonth(item, key) }));
+
+  const allManualIncome = Array.isArray(month.manualIncome) ? month.manualIncome : [];
+  const oneTimeIncome = allManualIncome
+    .filter(manualIncomeIsInPlan)
+    .map(compactPlanItem);
+  const excludedIncome = allManualIncome
+    .filter((item) => !manualIncomeIsInPlan(item))
+    .map((item) => ({
+      ...compactPlanItem(item),
+      reason: String(item?.type || "") === "Bargeld" ? "Bargeld" : String(item?.type || "") === "Umbuchung" ? "Interne Umbuchung" : "Nicht zum Plan addiert",
+    }));
+
+  const fixedCosts = (Array.isArray(data.fixedCosts) ? data.fixedCosts : [])
+    .filter((item) => fixedCostDueInMonth(item, year, monthIndex))
+    .map(compactPlanItem);
   const loans = Array.isArray(data.loans) ? data.loans.map(compactPlanItem) : [];
-  const otherExpenses = Array.isArray(month.manualExpenses) ? month.manualExpenses.map(compactPlanItem) : [];
-  const sum = (items) => Math.round(items.reduce((total, item) => total + plannedAmount(item), 0) * 100) / 100;
+
+  const allOtherExpenses = Array.isArray(month.manualExpenses) ? month.manualExpenses : [];
+  const otherExpenses = allOtherExpenses.filter((item) => !item?.excludeFromPlan).map(compactPlanItem);
+  const excludedExpenses = allOtherExpenses.filter((item) => item?.excludeFromPlan).map((item) => ({
+    ...compactPlanItem(item),
+    reason: "Gebuchte Ist-Ausgabe – nicht zusätzlich im Budgetplan",
+  }));
+
   const income = Math.round((sum(recurringIncome) + sum(oneTimeIncome)) * 100) / 100;
   const expenses = Math.round((sum(fixedCosts) + sum(loans) + sum(otherExpenses)) * 100) / 100;
   return {
@@ -96,9 +163,10 @@ async function budgetPlan(pool, args) {
       plannedIncome: income,
       plannedExpenses: expenses,
       plannedMonthlyChange: Math.round((income - expenses) * 100) / 100,
+      note: "Dies ist exakt die Budgetplan-Logik des Dashboards. Gebuchte N26-Ist-Ausgaben mit excludeFromPlan werden bewusst nicht mitgezählt.",
     },
-    income: { recurring: recurringIncome, oneTime: oneTimeIncome },
-    expenses: { fixedCosts, loans, other: otherExpenses },
+    income: { recurring: recurringIncome, oneTime: oneTimeIncome, excludedFromPlan: excludedIncome },
+    expenses: { fixedCosts, loans, other: otherExpenses, excludedFromPlan: excludedExpenses },
   };
 }
 
