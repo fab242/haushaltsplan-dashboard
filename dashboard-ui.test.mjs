@@ -63,6 +63,7 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.doesNotMatch(app, /N26-Stand zu Monatsbeginn/);
   assert.match(app, /monthTransactionCount/);
   assert.match(styles, /\.budget-summary-grid/);
+  assert.match(styles, /\.budget-summary-grid[\s\S]*gap: 28px/);
   assert.match(styles, /\.month-grid-layout[\s\S]*gap: 28px/);
   assert.match(styles, /\.unassigned-n26-panel[\s\S]*margin-bottom: 32px/);
   assert.match(styles, /\.summary-action\.button-cash/);
