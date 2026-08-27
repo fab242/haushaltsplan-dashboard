@@ -10,6 +10,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 COPY docker-server.mjs ./
+COPY mcp-server.mjs ./
 COPY database.mjs ./
 COPY postgres-database.mjs ./
 COPY receipt-ocr.mjs ./
