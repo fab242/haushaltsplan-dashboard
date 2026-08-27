@@ -40,8 +40,25 @@ services:
       ENABLE_BANKING_COUNTRY: "${ENABLE_BANKING_COUNTRY:-DE}"
       ENABLE_BANKING_SYNC_MINUTES: "${ENABLE_BANKING_SYNC_MINUTES:-360}"
       ENABLE_BANKING_COOLDOWN_HOURS: "${ENABLE_BANKING_COOLDOWN_HOURS:-6}"
-      ENABLE_BANKING_OVERLAP_DAYS: "${ENABLE_BANKING_OVERLAP_DAYS:-2}"
+      ENABLE_BANKING_OVERLAP_DAYS: "${ENABLE_BANKING_OVERLAP_DAYS:-168}"
       ENABLE_BANKING_ACCOUNT_REFRESH_HOURS: "${ENABLE_BANKING_ACCOUNT_REFRESH_HOURS:-168}"
       ENABLE_BANKING_INITIAL_DATE: "${ENABLE_BANKING_INITIAL_DATE:-2000-01-01}"
     volumes:
       - ./data:/app/data
+
+  haushaltsplan-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: haushaltsplan-mcp
+    restart: unless-stopped
+    user: "${PUID:-99}:${PGID:-100}"
+    command: ["sh", "-c", "while :; do sleep 86400; done"]
+    environment:
+      TZ: "${TZ:-Europe/Berlin}"
+      MCP_PGHOST: "${MCP_PGHOST:-}"
+      MCP_PGPORT: "${MCP_PGPORT:-5432}"
+      MCP_PGDATABASE: "${MCP_PGDATABASE:-haushaltsplan}"
+      MCP_PGUSER: "${MCP_PGUSER:-haushaltsplan_mcp}"
+      MCP_PGPASSWORD: "${MCP_PGPASSWORD:-}"
+      MCP_PGSSLMODE: "${MCP_PGSSLMODE:-disable}"
