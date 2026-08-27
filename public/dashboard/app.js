@@ -500,9 +500,14 @@
     const loanPlan = sum(loans.map((item) => item.plan));
     const otherPlan = sum(other.filter((item) => !item.excludeFromPlan).map((item) => item.plan));
     const expensePlan = fixedPlan + loanPlan + otherPlan;
-    const recurringIncomeActual = sum(income.filter((item) => item.kind !== "manualIncome").map((item) => item.actual));
-    const oneOffIncomeActual = sum(income.filter((item) => item.kind === "manualIncome" && !item.excludeFromActual).map((item) => item.actual));
-    const incomeActual = sum(income.filter((item) => !item.excludeFromActual).map((item) => item.actual));
+    // Regelmäßige Einnahmen zählen erst als Ist, wenn sie ausdrücklich als erhalten
+    // markiert sind und ein Eingangsdatum hinterlegt ist.
+    const receivedIncome = income.filter((item) => item.kind === "manualIncome"
+      ? !item.excludeFromActual
+      : item.status === "Erhalten" && Boolean(item.paymentDate));
+    const recurringIncomeActual = sum(receivedIncome.filter((item) => item.kind !== "manualIncome").map((item) => item.actual));
+    const oneOffIncomeActual = sum(receivedIncome.filter((item) => item.kind === "manualIncome" && !item.excludeFromActual).map((item) => item.actual));
+    const incomeActual = sum(receivedIncome.map((item) => item.actual));
     const fixedActual = sum(fixed.map((item) => item.actual));
     const loanActual = sum(loans.map((item) => item.actual));
     const otherActual = sum(other.map((item) => item.actual));
@@ -892,10 +897,10 @@
         <td data-label="Typ">${manual ? `<select class="cell-select${isCash ? " is-cash" : ""}" ${attrs} data-field="type"><option value="Einmalig"${!isCash && !isTransfer ? " selected" : ""}>Einmalig</option><option value="Bargeld"${isCash ? " selected" : ""}>Bargeld</option><option value="Umbuchung"${isTransfer ? " selected" : ""}>Umbuchung</option></select>` : escapeHtml(item.type || "Regelmäßig")}</td>
         <td data-label="Beschreibung">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.name)}" ${attrs} data-field="name" />` : escapeHtml(item.name)}</td>
         <td data-label="Konto">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.account || "")}" ${attrs} data-field="account" />` : `<span class="muted-cell">${escapeHtml(item.account || "")}</span>`}</td>
-        <td data-label="Eingang"><span class="muted-cell">${manual ? "–" : escapeHtml(item.date || "")}</span></td>
+        <td data-label="Eingang">${manual ? '<span class="muted-cell">–</span>' : `<input class="cell-input is-plan" type="date" value="${escapeHtml(item.paymentDate || "")}" ${attrs} data-field="paymentDate" aria-label="Eingangsdatum für ${escapeHtml(item.name)}" />`}</td>
         <td class="number-cell" data-label="Plan">${manual ? `<div class="manual-income-plan"><input class="cell-input is-plan" type="number" step="0.01" value="${item.plan}" ${attrs} data-field="amount" data-type="number" /><label class="plan-toggle"><input type="checkbox" ${attrs} data-field="includeInPlan" data-type="boolean"${item.includeInPlan ? " checked" : ""}${isCash || isTransfer ? " disabled" : ""} /><span>Zum Plan addieren</span></label></div>` : money(item.plan)}</td>
-        <td data-label="Ist">${manual ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : `<span class="number-cell">${item.paymentDate ? money(item.actual) : "–"}</span>`}</td>
-        <td data-label="Zahlung">${manual ? `<div class="manual-income-payment ${item.paymentDate ? "is-paid" : "is-open"}">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "income", true)}${item.paymentDate ? `<span class="manual-income-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>` : `<div class="loan-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"><strong>${item.paymentDate ? "Erhalten" : "Noch offen"}</strong>${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>`}</td>
+        <td data-label="Ist">${manual ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`)}</td>
+        <td data-label="Zahlung">${manual ? `<div class="manual-income-payment ${item.paymentDate ? "is-paid" : "is-open"}">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "income", true)}${item.paymentDate ? `<span class="manual-income-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>` : `<div class="loan-payment-status ${item.status === "Erhalten" && item.paymentDate ? "is-paid" : "is-open"}">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "income")}${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>`}</td>
       </tr>`;
     }).join("");
   }
@@ -1796,6 +1801,14 @@
     month.actuals[section][id] ||= {};
     const record = month.actuals[section][id];
     record[target.dataset.field] = target.dataset.type === "number" ? num(target.value) : target.value;
+    if (section === "income" && target.dataset.field === "status") {
+      if (target.value === "Erhalten" && !record.paymentDate) {
+        record.status = "Offen";
+        showToast("Bitte zuerst das tatsächliche Eingangsdatum eintragen.");
+        return;
+      }
+      if (target.value === "Offen") record.paymentDate = "";
+    }
     if (target.dataset.field === "status" && isCompletedStatus(target.value) && record.actual == null) {
       record.actual = planAmountFor(section, id);
     }
