@@ -492,15 +492,14 @@
       const isCash = item.type === "Bargeld";
       const isTransfer = item.type === "Umbuchung" || Boolean(item.excludeFromActual);
       const includeInPlan = !isCash && !isTransfer && item.includeInPlan === true;
+      const paymentDate = item.paymentDate || (item.status === "Erhalten" ? item.date || "" : "");
+      const receivedInThisMonth = paymentDate.startsWith(budgetPeriod.key);
       return {
-        ...item,
-        kind: "manualIncome",
-        plan: num(item.amount) ?? 0,
-        actual: num(item.actual),
-        paymentDate: item.paymentDate || (item.status === "Erhalten" ? item.date || "" : ""),
-        includeInPlan,
-        excludeFromPlan: !includeInPlan,
-        excludeFromActual: isCash || isTransfer,
+        ...item, kind: "manualIncome", plan: num(item.amount) ?? 0,
+        actual: receivedInThisMonth ? num(item.actual) : null,
+        status: receivedInThisMonth ? item.status : "Offen",
+        paymentDate: receivedInThisMonth ? paymentDate : "",
+        includeInPlan, excludeFromPlan: !includeInPlan, excludeFromActual: isCash || isTransfer,
       };
     }));
 
