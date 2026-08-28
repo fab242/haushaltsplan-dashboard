@@ -309,7 +309,7 @@
       }
     }
     shiftExistingIncomeActualsToFollowingMonth(candidate, shiftedIncomeIds);
-    alignIncomeActualsToPaymentMonth(candidate);
+    alignActualsToPaymentMonth(candidate);
     if (!Array.isArray(candidate.categories)) pendingCategoryMigration = true;
     const storedCategories = Array.isArray(candidate.categories)
       ? candidate.categories.map((item) => typeof item === "string" ? item : item?.name)
@@ -333,14 +333,24 @@
   }
 
 
-  function alignIncomeActualsToPaymentMonth(candidate) {
+  function alignActualsToPaymentMonth(candidate) {
+    const sections = ["income", "fixed", "loans", "oneOffExpenses"];
     for (const [sourceKey, month] of Object.entries(candidate.months || {})) {
-      for (const [id, record] of Object.entries(month.actuals?.income || {})) {
-        const paymentMonth = /^\\d{4}-(0[1-9]|1[0-2})/.exec(String(record.paymentDate || ""))?.[0];
-        if (!paymentMonth || paymentMonth === sourceKey) continue;
-        const target = ensureCandidateMonth(candidate, paymentMonth);
-        target.actuals.income[id] ||= { ...record };
-        delete month.actuals.income[id];
+      for (const section of sections) {
+        for (const [id, record] of Object.entries(month.actuals?.[section] || {})) {
+          const paymentMonth = /^(\d{4}-(?:0[1-9]|1[0-2]))/.exec(String(record.paymentDate || ""))?.[1];
+          if (!paymentMonth || paymentMonth === sourceKey) continue;
+          const target = ensureCandidateMonth(candidate, paymentMonth);
+          target.actuals[section][id] ||= { ...record };
+          delete month.actuals[section][id];
+        }
+      }
+      for (const item of [...month.manualExpenses]) {
+        const bookingMonth = /^(\d{4}-(?:0[1-9]|1[0-2]))/.exec(String(item.date || ""))?.[1];
+        if (!bookingMonth || bookingMonth === sourceKey) continue;
+        const target = ensureCandidateMonth(candidate, bookingMonth);
+        if (!target.manualExpenses.some((entry) => entry.id === item.id)) target.manualExpenses.push({ ...item });
+        month.manualExpenses = month.manualExpenses.filter((entry) => entry.id !== item.id);
       }
     }
   }
