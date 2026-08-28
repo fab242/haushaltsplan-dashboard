@@ -604,25 +604,14 @@
 
   function carryoverForMonth(year, monthIndex) {
     const baseline = data.settings.carryoverBaseline;
-    const [baselineYearText, baselineMonthText, ...extra] = String(baseline?.period || "").split("-");
+    const [baselineYearText, baselineMonthText] = String(baseline?.period || "").split("-");
     const baselineYear = Number(baselineYearText);
     const baselineMonth = Number(baselineMonthText) - 1;
     const amount = num(baseline?.amount);
-    if (extra.length || !Number.isInteger(baselineYear) || !Number.isInteger(baselineMonth)
-      || baselineMonth < 0 || baselineMonth > 11 || amount === null) return null;
-    const baselineSerial = baselineYear * 12 + baselineMonth;
-    const targetSerial = Number(year) * 12 + Number(monthIndex);
-    if (targetSerial < baselineSerial) return null;
-    let total = amount;
-    for (let serial = baselineSerial; serial < targetSerial; serial += 1) {
-      const periodYear = Math.floor(serial / 12);
-      const periodMonth = ((serial % 12) + 12) % 12;
-      const summary = monthModel(periodMonth, periodYear).summary;
-      // Nur tatsächlich gebuchte Werte werden übertragen; offene Planposten bleiben im Ursprungsmonat.
-      const result = summary.balanceActual ?? 0;
-      total += result;
-    }
-    return Math.round(total * 100) / 100;
+    if (!Number.isInteger(baselineYear) || !Number.isInteger(baselineMonth) || amount === null) return null;
+    // Nur ein explizit gepflegter Startsaldo ist belastbar. Monatliche Ist-Summen
+    // sind kein bestätigter Kontostand und dürfen nicht als Übertrag weiterlaufen.
+    return year === baselineYear && monthIndex === baselineMonth ? amount : null;
   }
 
   async function fetchSeed() {
