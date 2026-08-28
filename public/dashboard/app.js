@@ -400,12 +400,16 @@
     saveMonthTileOrder(order);
   }
 
-  function actualRecord(month, section, id, defaultStatus) {
+  function actualRecord(month, section, id, defaultStatus, expectedPeriod = "") {
     const stored = month.actuals?.[section]?.[id] || {};
+    const paymentDate = String(stored.paymentDate || "");
+    if (expectedPeriod && (!paymentDate || !paymentDate.startsWith(expectedPeriod))) {
+      return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingCounterparty: "" };
+    }
     return {
       actual: num(stored.actual),
       status: stored.status || defaultStatus,
-      paymentDate: stored.paymentDate || "",
+      paymentDate,
       bankingProvider: stored.bankingProvider || "",
       bankingTransactionId: stored.bankingTransactionId || "",
       bankingAccount: stored.bankingAccount || "",
@@ -480,7 +484,7 @@
           account: item.account,
           date: availabilityOffset ? `aus ${MONTHS_SHORT[paymentPeriod.month]} ${paymentPeriod.year}` : "",
           plan: recurringAmountForBudgetMonth(item, budgetPeriod.key),
-          ...actualRecord(month, "income", item.id, "Offen"),
+          ...actualRecord(month, "income", item.id, "Offen", budgetPeriod.key),
         };
       })
       .filter(Boolean);
@@ -505,12 +509,12 @@
       .map((item) => ({
         ...item,
         plan: num(item.amount) ?? 0,
-        ...actualRecord(month, "fixed", item.id, "Offen"),
+        ...actualRecord(month, "fixed", item.id, "Offen", budgetPeriod.key),
       }));
     const loans = data.loans.map((item) => ({
       ...item,
       plan: num(item.amount) ?? 0,
-      ...actualRecord(month, "loans", item.id, "Offen"),
+      ...actualRecord(month, "loans", item.id, "Offen", budgetPeriod.key),
     }));
     const other = newestExpensesFirst(month.manualExpenses)
       .map((item) => ({ ...item, kind: "manualExpense", plan: num(item.amount) ?? 0, actual: num(item.actual), excludeFromPlan: Boolean(item.excludeFromPlan) }));
