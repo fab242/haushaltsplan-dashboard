@@ -589,7 +589,7 @@
       ? sum(completedMonths.map((item) => item.otherActual)) / completedMonths.length
       : null;
     const estimatedOther = Math.max(current.otherPlan, current.otherActual, averageOtherActual ?? 0);
-    const income = current.hasActual ? Math.max(current.incomePlan, current.incomeActual) : current.incomePlan;
+    const income = current.incomePlan;
     const expenses = current.fixedPlan + current.loanPlan + estimatedOther;
     return {
       comparisonMonthCount: completedMonths.length,
