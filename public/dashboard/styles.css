@@ -2657,3 +2657,78 @@ body {
   background: #dcf3e5;
   color: #17643b;
 }
+
+/* Dark-Mode: letzte Soft-UI-Überschreibungen konsequent abdunkeln. */
+.app-shell[data-theme="dark"] {
+  --soft-light: rgba(109, 151, 170, 0.08);
+  --soft-dark: rgba(0, 0, 0, 0.52);
+  --soft-raised: 0 10px 24px rgba(0, 0, 0, 0.28);
+  --soft-raised-small: 0 4px 10px rgba(0, 0, 0, 0.24);
+  --soft-pressed: inset 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 -1px 0 rgba(132, 182, 204, 0.08);
+  --shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+}
+
+.app-shell[data-theme="dark"] .panel,
+.app-shell[data-theme="dark"] .kpi-card,
+.app-shell[data-theme="dark"] .master-section,
+.app-shell[data-theme="dark"] .bank-account-card,
+.app-shell[data-theme="dark"] .budget-summary-card {
+  border-color: #35515f;
+  box-shadow: var(--soft-raised);
+}
+
+.app-shell[data-theme="dark"] .button,
+.app-shell[data-theme="dark"] .icon-button,
+.app-shell[data-theme="dark"] .tile-handle,
+.app-shell[data-theme="dark"] .tile-move {
+  box-shadow: var(--soft-raised-small);
+}
+
+.app-shell[data-theme="dark"] .button-primary {
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+}
+
+.app-shell[data-theme="dark"] .status-select,
+.app-shell[data-theme="dark"] .cell-select,
+.app-shell[data-theme="dark"] .cell-input,
+.app-shell[data-theme="dark"] .field-input,
+.app-shell[data-theme="dark"] .field-select,
+.app-shell[data-theme="dark"] .notes-area,
+.app-shell[data-theme="dark"] .bulk-select {
+  border-color: #456170;
+  background: #213540;
+  color: #e7f0f5;
+  box-shadow: var(--soft-pressed);
+}
+
+.app-shell[data-theme="dark"] .data-table tr.is-excluded td,
+.app-shell[data-theme="dark"] .data-table tr.is-cash-income td,
+.app-shell[data-theme="dark"] .data-table tr.is-transfer-income td {
+  background: #1b2e38;
+  color: #e7f0f5;
+}
+
+.app-shell[data-theme="dark"] .data-table tr.is-excluded td:first-child {
+  box-shadow: inset 3px 0 #b89231;
+}
+
+.app-shell[data-theme="dark"] .data-table tr.is-cash-income td:first-child {
+  box-shadow: inset 4px 0 #3d9c76;
+}
+
+.app-shell[data-theme="dark"] .data-table tr.is-transfer-income td:first-child {
+  box-shadow: inset 4px 0 #68818e;
+}
+
+.app-shell[data-theme="dark"] .master-section,
+.app-shell[data-theme="dark"] .confirm-dialog,
+.app-shell[data-theme="dark"] .bank-session-card,
+.app-shell[data-theme="dark"] .bulk-toolbar,
+.app-shell[data-theme="dark"] .notice,
+.app-shell[data-theme="dark"] .insight,
+.app-shell[data-theme="dark"] .bar-track {
+  border-color: #35515f;
+  background: #1b2e38;
+  color: #e7f0f5;
+  box-shadow: var(--soft-raised-small);
+}
