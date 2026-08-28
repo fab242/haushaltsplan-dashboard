@@ -22,10 +22,10 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.match(app, /Übertrag aus/);
   assert.match(app, /function carryoverForMonth/);
   assert.match(app, /Einmaliger Startsaldo/);
-  assert.match(app, /summary\.balanceActual \?\? 0/);
+  assert.match(app, /Nur ein explizit gepflegter Startsaldo/);
   assert.match(app, /Einmaliger Startsaldo/);
   assert.match(app, /Tatsächlicher Übertrag aus/);
-  assert.match(app, /summary\.balanceActual \?\? 0/);
+  assert.match(app, /Nur ein explizit gepflegter Startsaldo/);
   assert.match(app, /data-carryover-field="period"/);
   assert.match(app, /data-carryover-field="amount"/);
   assert.match(app, /n26Accounts\.map/);
