@@ -2732,3 +2732,49 @@ body {
   color: #e7f0f5;
   box-shadow: var(--soft-raised-small);
 }
+
+
+/* Dark-Mode: dezente Neumorphic-Tiefe ohne helle Flächen. */
+.app-shell[data-theme="dark"] {
+  --soft-light: rgba(93, 143, 165, 0.16);
+  --soft-dark: rgba(2, 9, 13, 0.76);
+  --soft-raised: -6px -6px 14px var(--soft-light), 7px 7px 16px var(--soft-dark);
+  --soft-raised-small: -3px -3px 7px rgba(93, 143, 165, 0.14), 4px 4px 9px rgba(2, 9, 13, 0.7);
+  --soft-pressed: inset -2px -2px 5px rgba(93, 143, 165, 0.12), inset 3px 3px 6px rgba(2, 9, 13, 0.72);
+  --shadow: var(--soft-raised);
+}
+
+.app-shell[data-theme="dark"] .panel,
+.app-shell[data-theme="dark"] .kpi-card,
+.app-shell[data-theme="dark"] .master-section,
+.app-shell[data-theme="dark"] .bank-account-card,
+.app-shell[data-theme="dark"] .budget-summary-card {
+  background: #172a35;
+  box-shadow: var(--soft-raised);
+}
+
+.app-shell[data-theme="dark"] .button,
+.app-shell[data-theme="dark"] .icon-button,
+.app-shell[data-theme="dark"] .tile-handle,
+.app-shell[data-theme="dark"] .tile-move {
+  background: #203842;
+  box-shadow: var(--soft-raised-small);
+}
+
+.app-shell[data-theme="dark"] .status-select,
+.app-shell[data-theme="dark"] .cell-select,
+.app-shell[data-theme="dark"] .cell-input,
+.app-shell[data-theme="dark"] .field-input,
+.app-shell[data-theme="dark"] .field-select,
+.app-shell[data-theme="dark"] .notes-area,
+.app-shell[data-theme="dark"] .bulk-select {
+  background: #1b303a;
+  box-shadow: var(--soft-pressed);
+}
+
+.app-shell[data-theme="dark"] .button:active,
+.app-shell[data-theme="dark"] .icon-button:active,
+.app-shell[data-theme="dark"] .tile-handle:active,
+.app-shell[data-theme="dark"] .tile-move:active {
+  box-shadow: var(--soft-pressed);
+}
