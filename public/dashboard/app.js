@@ -12,6 +12,7 @@
   const MONTHS_SHORT = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
   const STORAGE_KEY = "haushaltsplan-dashboard-data-v1";
   const MASTER_SECTION_STATE_KEY = "haushaltsplan-master-section-state-v1";
+  const THEME_KEY = "haushaltsplan-dashboard-theme-v1";
   const DASHBOARD_VERSION = document.querySelector('meta[name="haushaltsplan-version"]')?.content || "unbekannt";
   const DELETE_MANUAL_VALUE = "__delete_manual__";
   const STATUS_OPTIONS = {
@@ -35,6 +36,10 @@
   let pendingIncomeBankMatchMigration = false;
   let pendingCarryoverBaselineMigration = false;
   const today = new Date();
+  function loadTheme() {
+    const saved = localStorage.getItem(THEME_KEY);
+    return saved === "dark" || saved === "light" ? saved : "light";
+  }
   function loadMasterSectionState() {
     try {
       const stored = JSON.parse(localStorage.getItem(MASTER_SECTION_STATE_KEY) || "{}");
@@ -44,6 +49,7 @@
     }
   }
   const ui = {
+    theme: loadTheme(),
     view: "month",
     month: today.getMonth(),
     pendingDelete: null,
@@ -1633,7 +1639,7 @@
     const renderPosition = captureRenderPosition(positionKey);
     const page = ui.view === "master" ? renderMaster() : ui.view === "invoices" ? renderInvoices() : ui.view === "banking" ? renderBanking() : ui.view === "month" ? renderMonth() : renderOverview();
     const viewLabel = ui.view === "master" ? "Stammdaten" : ui.view === "invoices" ? "Rechnungs-Posteingang" : ui.view === "banking" ? "Bankkonten" : ui.view === "month" ? `${MONTHS[ui.month]} ${data.settings.planYear}` : `Jahresübersicht ${data.settings.planYear}`;
-    root.innerHTML = `<div class="app-shell">
+    root.innerHTML = `<div class="app-shell" data-theme="${ui.theme}">
       <aside class="sidebar">
         <div class="brand"><div class="brand-mark">H</div><div class="brand-copy"><strong>Haushaltsplan</strong><span>Finanzen im Griff</span></div></div>
         <div class="nav-label">Dashboard</div>
@@ -1658,7 +1664,7 @@
         <div class="sidebar-footer"><div class="storage-state"><span class="state-dot ${storageMode === "local" ? "is-local" : ""}" data-save-dot></span><span data-save-label>${storageMode === "server" ? "PostgreSQL-Datenbank aktiv" : "Nur auf diesem Gerät gespeichert"}</span></div><div class="sidebar-address">Version ${escapeHtml(DASHBOARD_VERSION)}</div></div>
       </aside>
       <div class="app-main">
-        <header class="topbar"><div class="breadcrumb">Haushaltsplan / <strong>${escapeHtml(viewLabel)}</strong></div><div class="topbar-actions"><button class="button" data-action="print">Drucken</button><button class="button" data-action="import-backup">Import</button><button class="button" data-action="export-backup">Backup</button></div></header>
+        <header class="topbar"><div class="breadcrumb">Haushaltsplan / <strong>${escapeHtml(viewLabel)}</strong></div><div class="topbar-actions"><button class="button" data-action="toggle-theme" aria-label="Darstellung wechseln">${ui.theme === "dark" ? "☀️ Hell" : "🌙 Dunkel"}</button><button class="button" data-action="print">Drucken</button><button class="button" data-action="import-backup">Import</button><button class="button" data-action="export-backup">Backup</button></div></header>
         <main class="content">${page}</main>
       </div>
     </div><input type="file" accept="application/json,.json" hidden data-backup-input /><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" hidden data-receipt-input />${deleteDialogMarkup()}${receiptDialogMarkup()}`;
@@ -2324,6 +2330,10 @@
         selection(`master-${button.dataset.collection}`).delete(button.dataset.id);
         queueSave(); renderShell();
       }
+    } else if (action === "toggle-theme") {
+      ui.theme = ui.theme === "dark" ? "light" : "dark";
+      localStorage.setItem(THEME_KEY, ui.theme);
+      renderShell();
     } else if (action === "export-backup") {
       exportBackup();
     } else if (action === "import-backup") {
