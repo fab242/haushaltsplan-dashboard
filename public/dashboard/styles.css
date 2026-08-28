@@ -2778,3 +2778,23 @@ body {
 .app-shell[data-theme="dark"] .tile-move:active {
   box-shadow: var(--soft-pressed);
 }
+
+
+/* Dark-Mode: Tabellen-Summenleiste (sticky Footer) ohne helle Restfläche. */
+.app-shell[data-theme="dark"] .data-table tfoot,
+.app-shell[data-theme="dark"] .data-table tfoot tr,
+.app-shell[data-theme="dark"] .data-table tfoot td,
+.app-shell[data-theme="dark"] .data-table .total-row td {
+  border-color: #35515f;
+  background: #1b303a;
+  color: #e7f0f5;
+}
+
+.app-shell[data-theme="dark"] .data-table tfoot {
+  box-shadow: 0 -5px 12px rgba(2, 9, 13, 0.48);
+}
+
+.app-shell[data-theme="dark"] .data-table tfoot td,
+.app-shell[data-theme="dark"] .data-table .total-row td {
+  font-weight: 780;
+}
