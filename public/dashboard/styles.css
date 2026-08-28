@@ -1694,6 +1694,34 @@ textarea:focus-visible {
   justify-self: start;
 }
 
+
+.app-shell[data-theme="dark"] .content,
+.app-shell[data-theme="dark"] .app-main { background: var(--surface-2); }
+
+.app-shell[data-theme="dark"] input,
+.app-shell[data-theme="dark"] select,
+.app-shell[data-theme="dark"] textarea,
+.app-shell[data-theme="dark"] .cell-input,
+.app-shell[data-theme="dark"] .cell-select,
+.app-shell[data-theme="dark"] .field-select {
+  background: #213540;
+  color: #e7f0f5;
+  border-color: #456170;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.25);
+}
+
+.app-shell[data-theme="dark"] .data-table th,
+.app-shell[data-theme="dark"] .data-table td { border-color: #35515f; }
+
+.app-shell[data-theme="dark"] .data-table thead th,
+.app-shell[data-theme="dark"] .budget-summary-total { background: #29404c; color: #e7f0f5; }
+
+.app-shell[data-theme="dark"] .data-table tbody tr:nth-child(even),
+.app-shell[data-theme="dark"] .table-subline { background: #192b35; }
+
+.app-shell[data-theme="dark"] .button-soft,
+.app-shell[data-theme="dark"] .button { background: #203640; color: #e7f0f5; border-color: #4a6675; }
+
 @media (max-width: 720px) {
   .app-shell { grid-template-columns: 1fr; }
   .sidebar { position: static; width: 100%; height: auto; max-height: none; padding: 14px; }
