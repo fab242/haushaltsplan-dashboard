@@ -309,7 +309,7 @@
       }
     }
     shiftExistingIncomeActualsToFollowingMonth(candidate, shiftedIncomeIds);
-    alignActualsToPaymentMonth(candidate);
+    alignActualsToBudgetMonth(candidate);
     if (!Array.isArray(candidate.categories)) pendingCategoryMigration = true;
     const storedCategories = Array.isArray(candidate.categories)
       ? candidate.categories.map((item) => typeof item === "string" ? item : item?.name)
@@ -333,10 +333,23 @@
   }
 
 
-  function alignActualsToPaymentMonth(candidate) {
-    const sections = ["income", "fixed", "loans", "oneOffExpenses"];
+  function alignActualsToBudgetMonth(candidate) {
+    const expenseSections = ["fixed", "loans", "oneOffExpenses"];
+    const incomeById = new Map(candidate.recurringIncome.map((item) => [item.id, item]));
     for (const [sourceKey, month] of Object.entries(candidate.months || {})) {
-      for (const section of sections) {
+      for (const [id, record] of Object.entries(month.actuals?.income || {})) {
+        const paymentMonth = /^(\d{4}-(?:0[1-9]|1[0-2]))/.exec(String(record.paymentDate || ""))?.[1];
+        if (!paymentMonth) continue;
+        const item = incomeById.get(id);
+        const availabilityOffset = item?.availabilityOffset === 0 ? 0 : 1;
+        const [year, monthNumber] = paymentMonth.split("-").map(Number);
+        const targetKey = periodAtOffset(year, monthNumber - 1, availabilityOffset).key;
+        if (targetKey === sourceKey) continue;
+        const target = ensureCandidateMonth(candidate, targetKey);
+        target.actuals.income[id] ||= { ...record };
+        delete month.actuals.income[id];
+      }
+      for (const section of expenseSections) {
         for (const [id, record] of Object.entries(month.actuals?.[section] || {})) {
           const paymentMonth = /^(\d{4}-(?:0[1-9]|1[0-2]))/.exec(String(record.paymentDate || ""))?.[1];
           if (!paymentMonth || paymentMonth === sourceKey) continue;
@@ -344,13 +357,6 @@
           target.actuals[section][id] ||= { ...record };
           delete month.actuals[section][id];
         }
-      }
-      for (const item of [...month.manualExpenses]) {
-        const bookingMonth = /^(\d{4}-(?:0[1-9]|1[0-2]))/.exec(String(item.date || ""))?.[1];
-        if (!bookingMonth || bookingMonth === sourceKey) continue;
-        const target = ensureCandidateMonth(candidate, bookingMonth);
-        if (!target.manualExpenses.some((entry) => entry.id === item.id)) target.manualExpenses.push({ ...item });
-        month.manualExpenses = month.manualExpenses.filter((entry) => entry.id !== item.id);
       }
     }
   }
@@ -484,7 +490,7 @@
           account: item.account,
           date: availabilityOffset ? `aus ${MONTHS_SHORT[paymentPeriod.month]} ${paymentPeriod.year}` : "",
           plan: recurringAmountForBudgetMonth(item, budgetPeriod.key),
-          ...actualRecord(month, "income", item.id, "Offen", budgetPeriod.key),
+          ...actualRecord(month, "income", item.id, "Offen", paymentPeriod.key),
         };
       })
       .filter(Boolean);
