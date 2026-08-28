@@ -309,6 +309,7 @@
       }
     }
     shiftExistingIncomeActualsToFollowingMonth(candidate, shiftedIncomeIds);
+    alignIncomeActualsToPaymentMonth(candidate);
     if (!Array.isArray(candidate.categories)) pendingCategoryMigration = true;
     const storedCategories = Array.isArray(candidate.categories)
       ? candidate.categories.map((item) => typeof item === "string" ? item : item?.name)
@@ -329,6 +330,19 @@
   function ensureMonth(monthIndex) {
     const key = monthKey(monthIndex);
     return ensureCandidateMonth(data, key);
+  }
+
+
+  function alignIncomeActualsToPaymentMonth(candidate) {
+    for (const [sourceKey, month] of Object.entries(candidate.months || {})) {
+      for (const [id, record] of Object.entries(month.actuals?.income || {})) {
+        const paymentMonth = /^\\d{4}-(0[1-9]|1[0-2})/.exec(String(record.paymentDate || ""))?.[0];
+        if (!paymentMonth || paymentMonth === sourceKey) continue;
+        const target = ensureCandidateMonth(candidate, paymentMonth);
+        target.actuals.income[id] ||= { ...record };
+        delete month.actuals.income[id];
+      }
+    }
   }
 
   function setPlanYear(value) {
