@@ -2798,3 +2798,28 @@ body {
 .app-shell[data-theme="dark"] .data-table .total-row td {
   font-weight: 780;
 }
+
+
+/* Tabellenfuß bis unter die abgerundete Kartenunterkante fortführen. */
+.month-table-scroll.table-scroll {
+  position: relative;
+  scrollbar-gutter: stable;
+}
+
+.month-table-scroll.table-scroll:has(.data-table tfoot)::after {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  bottom: 0;
+  width: 17px;
+  height: 52px;
+  border-top: 2px solid #8aa8bb;
+  background: #e5ebf0;
+  content: "";
+  pointer-events: none;
+}
+
+.app-shell[data-theme="dark"] .month-table-scroll.table-scroll:has(.data-table tfoot)::after {
+  border-top-color: #35515f;
+  background: #1b303a;
+}
