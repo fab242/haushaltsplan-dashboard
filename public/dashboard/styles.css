@@ -2800,26 +2800,17 @@ body {
 }
 
 
-/* Tabellenfuß bis unter die abgerundete Kartenunterkante fortführen. */
+/* Tabellenraster bis unter den Scrollbalken an die Kartenrundung führen. */
 .month-table-scroll.table-scroll {
-  position: relative;
+  overflow-x: clip;
   scrollbar-gutter: stable;
 }
 
-.month-table-scroll.table-scroll:has(.data-table tfoot)::after {
-  position: absolute;
-  z-index: 3;
-  right: 0;
-  bottom: 0;
-  width: 17px;
-  height: 52px;
-  border-top: 2px solid #8aa8bb;
-  background: #e5ebf0;
-  content: "";
-  pointer-events: none;
+.month-table-scroll.table-scroll .data-table {
+  width: calc(100% + 17px);
 }
 
-.app-shell[data-theme="dark"] .month-table-scroll.table-scroll:has(.data-table tfoot)::after {
-  border-top-color: #35515f;
-  background: #1b303a;
+.month-table-scroll.table-scroll .data-table th:last-child,
+.month-table-scroll.table-scroll .data-table td:last-child {
+  padding-right: 29px;
 }
