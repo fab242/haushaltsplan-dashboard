@@ -1681,7 +1681,8 @@
         <div class="nav-label">Monate ${data.settings.planYear}</div>
         <nav class="month-grid" aria-label="Monate">${MONTHS.map((month, index) => {
           const isActive = ui.view === "month" && ui.month === index;
-          const isCurrent = Number(data.settings.planYear) === today.getFullYear() && index === today.getMonth();
+          const calendarToday = new Date();
+          const isCurrent = Number(data.settings.planYear) === calendarToday.getFullYear() && index === calendarToday.getMonth();
           return `<button class="month-button${isActive ? " is-active" : ""}${isCurrent ? " is-current" : ""}" data-action="open-month" data-month="${index}"${isCurrent ? ' aria-current="date"' : ""}>${month.slice(0, 3)}</button>`;
         }).join("")}</nav>
         <div class="sidebar-footer"><div class="storage-state"><span class="state-dot ${storageMode === "local" ? "is-local" : ""}" data-save-dot></span><span data-save-label>${storageMode === "server" ? "PostgreSQL-Datenbank aktiv" : "Nur auf diesem Gerät gespeichert"}</span></div><div class="sidebar-address">Version ${escapeHtml(DASHBOARD_VERSION)}</div></div>
