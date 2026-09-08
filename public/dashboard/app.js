@@ -973,7 +973,7 @@
     const rows = [...grouped.entries()]
       .filter(([, amount]) => Math.abs(amount) >= 0.005)
       .sort((a, b) => b[1] - a[1]);
-    if (!rows.length) return '<div class="empty-state"><strong>Keine Fixkosten in diesem Monat.</strong></div>';
+    if (!rows.length) return '<div class="empty-state"><strong>Keine geplanten Ausgaben in diesem Monat.</strong></div>';
     const max = Math.max(1, ...rows.map((item) => item[1]));
     return rows.map(([name, amount]) => `<div class="category-bar-row"><span>${escapeHtml(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, amount / max * 100)}%"></div></div><span class="category-amount">${money(amount)}</span></div>`).join("");
   }
@@ -1209,8 +1209,8 @@
         <div class="table-scroll month-table-scroll" tabindex="0" aria-label="Weitere Ausgaben, vertikal scrollbar"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-other", model.other.length)}</th><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Plan</th><th>Ist</th><th>Status</th></tr></thead><tbody>${otherRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="6">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.otherPlan)}</td></tr></tfoot></table></div>
       </article>`,
       categories: `<article class="panel month-tile" data-month-tile="categories">
-        ${tileHeader("categories", "Kosten nach Kategorie", "Fixkosten und weitere Ausgaben dieses Monats.")}
-        <div class="panel-body"><div class="category-bar-list">${categoryBars([...model.fixed, ...model.other])}</div></div>
+        ${tileHeader("categories", "Kosten nach Kategorie", "Geplante Fixkosten und weitere Ausgaben dieses Monats.")}
+        <div class="panel-body"><div class="category-bar-list">${categoryBars([...model.fixed, ...model.other.filter((item) => !item.excludeFromPlan)])}</div></div>
       </article>`,
       notes: `<article class="panel month-tile" data-month-tile="notes">
         ${tileHeader("notes", "Monatsnotizen", "Offene Punkte, Änderungen oder Erinnerungen.", "", false)}
