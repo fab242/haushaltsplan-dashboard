@@ -324,7 +324,7 @@ export function reconcileN26FixedCosts(source, transactions, matchedAt = new Dat
 
 function isVariableCreditCardStatement(transaction) {
   const descriptor = `${String(transaction.counterparty || "")} ${String(transaction.remittance || "")}`;
-  return /\b(?:kreditkarten?abrechnung|abrechnung|rechnungs(?:nr\.?|nummer)|monats(?:abrechnung|rechnung)|\bbillcoll|\bddcoll)\b?/i.test(descriptor);
+  return /(?:\bkreditkarten?abrechnung\b|\babrechnung\b|\brechnungs(?:nr\.?|nummer)\b|\bmonats(?:abrechnung|rechnung)\b|\bbillcoll|\bddcoll)/i.test(descriptor);
 }
 
 function loanCandidates(data, transaction) {
