@@ -96,6 +96,13 @@ test("Einmalige Einnahmen werden nur nach ausdrücklicher Auswahl eingeplant", (
   assert.match(app, /type === "Umbuchung"/);
 });
 
+test("Kosten nach Kategorie folgen ausschließlich dem gewählten Monatsplan", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  assert.match(app, /Geplante Fixkosten und weitere Ausgaben dieses Monats/);
+  assert.match(app, /categoryBars\(\[\.\.\.model\.fixed, \.\.\.model\.other\.filter\(\(item\) => !item\.excludeFromPlan\)\]\)/);
+  assert.match(app, /Keine geplanten Ausgaben in diesem Monat/);
+});
+
 test("Aufklappbare Kacheln lassen sich über die gesamte Kopfzeile bedienen", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
