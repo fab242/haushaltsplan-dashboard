@@ -322,19 +322,29 @@ export function reconcileN26FixedCosts(source, transactions, matchedAt = new Dat
   return { data, matched: matches.length, matches };
 }
 
+function isVariableCreditCardStatement(transaction) {
+  const descriptor = `${String(transaction.counterparty || "")} ${String(transaction.remittance || "")}`;
+  return /\b(?:kreditkarten?abrechnung|abrechnung|rechnungs(?:nr\.?|nummer)|monats(?:abrechnung|rechnung))\b/i.test(descriptor);
+}
+
 function loanCandidates(data, transaction) {
-  // Eine Monatsrate ist nur bezahlt, wenn der tatsächlich abgebuchte Betrag
-  // exakt dem hinterlegten Ratenbetrag entspricht. Ein Texttreffer allein
-  // (z. B. Amazon Visa) darf keine Teilzahlung als vollständige Rate werten.
-  const amountCandidates = (data.loans || []).filter((loan) => Number(loan.amount) > 0
-    && cents(loan.amount) === cents(transaction.amount));
+  const loans = (data.loans || []).filter((loan) => Number(loan.amount) > 0);
+  const amountCandidates = loans.filter((loan) => cents(loan.amount) === cents(transaction.amount));
   const configuredCandidates = amountCandidates.filter((loan) => configuredTextMatches(loan, transaction));
   if (configuredCandidates.length === 1) return configuredCandidates;
   const textCandidates = amountCandidates.filter((loan) => textMatches(loan, transaction));
   if (textCandidates.length === 1) return textCandidates;
   const accountCandidates = amountCandidates.filter((loan) => accountMatches(loan, transaction));
   if (accountCandidates.length === 1) return accountCandidates;
-  return amountCandidates.length === 1 ? amountCandidates : [];
+  if (amountCandidates.length === 1) return amountCandidates;
+
+  // Kreditkartenabrechnungen haben häufig einen variablen Monatsbetrag.
+  // Sie werden nur mit einem ausdrücklich hinterlegten Banktext abgeglichen,
+  // nicht über den bloßen Kreditnamen.
+  if (!isVariableCreditCardStatement(transaction)) return [];
+  const variableCandidates = loans.filter((loan) => String(loan.bankMatch || "").trim()
+    && configuredTextMatches(loan, transaction));
+  return variableCandidates.length === 1 ? variableCandidates : [];
 }
 
 function clearInvalidAutoMatchedLoanPayments(data) {
