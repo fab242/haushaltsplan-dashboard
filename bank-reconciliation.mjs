@@ -342,8 +342,14 @@ function loanCandidates(data, transaction) {
   // Sie werden nur mit einem ausdrücklich hinterlegten Banktext abgeglichen,
   // nicht über den bloßen Kreditnamen.
   if (!isVariableCreditCardStatement(transaction)) return [];
-  const variableCandidates = loans.filter((loan) => String(loan.bankMatch || "").trim()
-    && configuredTextMatches(loan, transaction));
+  const variableCandidates = loans.filter((loan) => {
+    if (String(loan.bankMatch || "").trim() && configuredTextMatches(loan, transaction)) return true;
+    // Amazon Visa kennzeichnet seine Lastschriften mit BILLCOLL/DDCOLL,
+    // ohne den Kartenname im Buchungstext zu wiederholen.
+    const amazonVisa = /\bamazon\s+visa\b/i.test(String(loan.name || ""));
+    const amazonStatement = /\b(?:billcoll|ddcoll)\b/i.test(`${transaction.counterparty || ""} ${transaction.remittance || ""}`);
+    return amazonVisa && amazonStatement;
+  });
   return variableCandidates.length === 1 ? variableCandidates : [];
 }
 
