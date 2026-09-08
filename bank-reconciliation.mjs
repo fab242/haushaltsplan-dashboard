@@ -267,6 +267,7 @@ export function reconcileN26Income(source, transactions, matchedAt = new Date().
 
 export function reconcileN26FixedCosts(source, transactions, matchedAt = new Date().toISOString()) {
   const data = structuredClone(source);
+  const clearedInvalidMatches = clearInvalidAutoMatchedLoanPayments(data);
   const planYear = Number(data.settings?.planYear);
   const usedTransactionIds = existingUsedTransactionIds(data);
   const eligible = (transactions || []).filter((transaction) => isEligibleTransaction(transaction, planYear, usedTransactionIds));
@@ -322,17 +323,33 @@ export function reconcileN26FixedCosts(source, transactions, matchedAt = new Dat
 }
 
 function loanCandidates(data, transaction) {
-  const loans = (data.loans || []).filter((loan) => Number(loan.amount) > 0);
-  const configuredCandidates = loans.filter((loan) => configuredTextMatches(loan, transaction));
+  // Eine Monatsrate ist nur bezahlt, wenn der tatsächlich abgebuchte Betrag
+  // exakt dem hinterlegten Ratenbetrag entspricht. Ein Texttreffer allein
+  // (z. B. Amazon Visa) darf keine Teilzahlung als vollständige Rate werten.
+  const amountCandidates = (data.loans || []).filter((loan) => Number(loan.amount) > 0
+    && cents(loan.amount) === cents(transaction.amount));
+  const configuredCandidates = amountCandidates.filter((loan) => configuredTextMatches(loan, transaction));
   if (configuredCandidates.length === 1) return configuredCandidates;
-  // Kreditkarten- und variable Raten können vom Planbetrag abweichen.
-  // Ein eindeutiger Texttreffer (z. B. „Amazon Visa“) hat deshalb Vorrang vor dem Betrag.
-  const textCandidates = loans.filter((loan) => textMatches(loan, transaction));
+  const textCandidates = amountCandidates.filter((loan) => textMatches(loan, transaction));
   if (textCandidates.length === 1) return textCandidates;
-  const amountCandidates = loans.filter((loan) => cents(loan.amount) === cents(transaction.amount));
   const accountCandidates = amountCandidates.filter((loan) => accountMatches(loan, transaction));
   if (accountCandidates.length === 1) return accountCandidates;
   return amountCandidates.length === 1 ? amountCandidates : [];
+}
+
+function clearInvalidAutoMatchedLoanPayments(data) {
+  let cleared = 0;
+  const loansById = new Map((data.loans || []).map((loan) => [loan.id, loan]));
+  for (const month of Object.values(data.months || {})) {
+    for (const [loanId, record] of Object.entries(month?.actuals?.loans || {})) {
+      const loan = loansById.get(loanId);
+      const automaticallyMatched = record?.bankingProvider === "N26" && record?.bankingTransactionId;
+      if (!automaticallyMatched || !loan || cents(record.actual) === cents(loan.amount)) continue;
+      delete month.actuals.loans[loanId];
+      cleared += 1;
+    }
+  }
+  return cleared;
 }
 
 export function reconcileN26LoanPayments(source, transactions, matchedAt = new Date().toISOString()) {
@@ -374,8 +391,8 @@ export function reconcileN26LoanPayments(source, transactions, matchedAt = new D
       transactionId: String(transaction.external_id),
     });
   }
-  if (matches.length) data.updatedAt = matchedAt;
-  return { data, matched: matches.length, matches };
+  if (matches.length || clearedInvalidMatches) data.updatedAt = matchedAt;
+  return { data, matched: matches.length, clearedInvalidMatches, matches };
 }
 
 function expenseName(transaction) {
