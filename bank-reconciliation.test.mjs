@@ -598,3 +598,40 @@ test("bereits importierte Kreditrate wird aus Weitere Ausgaben entfernt", () => 
   assert.equal(result.data.months["2026-08"].manualExpenses.length, 0);
   assert.equal(result.data.months["2026-08"].actuals.loans["loan-credit"].bankingTransactionId, "loan-payment");
 });
+
+
+test("Teilzahlung mit passendem Kreditkartentext schließt die Kreditrate nicht", () => {
+  const data = household();
+  data.loans = [{ id: "amazon-visa", name: "Amazon Visa", amount: 124.27, bankMatch: "AMAZON VISA" }];
+  const result = reconcileN26LoanPayments(data, [transaction({
+    external_id: "amazon-partial",
+    booking_date: "2026-09-03",
+    value_date: "2026-09-03",
+    amount: -12.80,
+    counterparty: "Amazon Visa",
+    remittance: "Kreditkartenabrechnung",
+  })]);
+  assert.equal(result.matched, 0);
+  assert.equal(result.data.months["2026-09"]?.actuals.loans["amazon-visa"], undefined);
+});
+
+test("falsch automatisch als bezahlt markierte Teilrate wird wieder geöffnet", () => {
+  const data = household();
+  data.loans = [{ id: "amazon-visa", name: "Amazon Visa", amount: 124.27 }];
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: {}, loans: {
+      "amazon-visa": {
+        actual: 12.80,
+        status: "Bezahlt",
+        paymentDate: "2026-09-03",
+        bankingProvider: "N26",
+        bankingTransactionId: "amazon-partial",
+      },
+    }, oneOffExpenses: {} },
+    manualIncome: [], manualExpenses: [], notes: "",
+  };
+  const result = reconcileN26LoanPayments(data, []);
+  assert.equal(result.matched, 0);
+  assert.equal(result.clearedInvalidMatches, 1);
+  assert.equal(result.data.months["2026-09"].actuals.loans["amazon-visa"], undefined);
+});
