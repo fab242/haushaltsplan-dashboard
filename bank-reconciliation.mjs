@@ -324,7 +324,7 @@ export function reconcileN26FixedCosts(source, transactions, matchedAt = new Dat
 
 function isVariableCreditCardStatement(transaction) {
   const descriptor = `${String(transaction.counterparty || "")} ${String(transaction.remittance || "")}`;
-  return /\b(?:kreditkarten?abrechnung|abrechnung|rechnungs(?:nr\.?|nummer)|monats(?:abrechnung|rechnung)|billcoll|ddcoll)\b/i.test(descriptor);
+  return /\b(?:kreditkarten?abrechnung|abrechnung|rechnungs(?:nr\.?|nummer)|monats(?:abrechnung|rechnung)|\bbillcoll|\bddcoll)\b?/i.test(descriptor);
 }
 
 function loanCandidates(data, transaction) {
@@ -347,7 +347,7 @@ function loanCandidates(data, transaction) {
     // Amazon Visa kennzeichnet seine Lastschriften mit BILLCOLL/DDCOLL,
     // ohne den Kartenname im Buchungstext zu wiederholen.
     const amazonVisa = /\bamazon\s+visa\b/i.test(String(loan.name || ""));
-    const amazonStatement = /\b(?:billcoll|ddcoll)\b/i.test(`${transaction.counterparty || ""} ${transaction.remittance || ""}`);
+    const amazonStatement = /\b(?:billcoll|ddcoll)/i.test(`${transaction.counterparty || ""} ${transaction.remittance || ""}`);
     return amazonVisa && amazonStatement;
   });
   return variableCandidates.length === 1 ? variableCandidates : [];
