@@ -600,7 +600,7 @@ test("bereits importierte Kreditrate wird aus Weitere Ausgaben entfernt", () => 
 });
 
 
-test("Teilzahlung mit passendem Kreditkartentext schließt die Kreditrate nicht", () => {
+test("bloßer Kreditkartenname schließt eine variable Rate nicht", () => {
   const data = household();
   data.loans = [{ id: "amazon-visa", name: "Amazon Visa", amount: 124.27, bankMatch: "AMAZON VISA" }];
   const result = reconcileN26LoanPayments(data, [transaction({
@@ -609,10 +609,25 @@ test("Teilzahlung mit passendem Kreditkartentext schließt die Kreditrate nicht"
     value_date: "2026-09-03",
     amount: -12.80,
     counterparty: "Amazon Visa",
-    remittance: "Kreditkartenabrechnung",
+    remittance: "Teilzahlung",
   })]);
   assert.equal(result.matched, 0);
   assert.equal(result.data.months["2026-09"]?.actuals.loans["amazon-visa"], undefined);
+});
+
+test("variable Kreditkartenabrechnung wird mit hinterlegtem Banktext übernommen", () => {
+  const data = household();
+  data.loans = [{ id: "amazon-visa", name: "Amazon Visa", amount: 124.27, bankMatch: "AMAZON VISA" }];
+  const result = reconcileN26LoanPayments(data, [transaction({
+    external_id: "amazon-statement",
+    booking_date: "2026-09-30",
+    value_date: "2026-09-30",
+    amount: -88.42,
+    counterparty: "Amazon Visa",
+    remittance: "Abrechnung Amazon Visa-Kreditkarte Rechnungsnr. 202609",
+  })]);
+  assert.equal(result.matched, 1);
+  assert.equal(result.data.months["2026-09"].actuals.loans["amazon-visa"].actual, 88.42);
 });
 
 test("falsch automatisch als bezahlt markierte Teilrate wird wieder geöffnet", () => {
