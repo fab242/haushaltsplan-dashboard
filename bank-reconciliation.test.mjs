@@ -624,7 +624,7 @@ test("variable Kreditkartenabrechnung wird mit hinterlegtem Banktext übernommen
     value_date: "2026-09-30",
     amount: -88.42,
     counterparty: "Amazon Visa",
-    remittance: "Abrechnung Amazon Visa-Kreditkarte Rechnungsnr. 202609",
+    remittance: "BILLCOLL20260824100008075599,DDCOLL20260824USM007017295",
   })]);
   assert.equal(result.matched, 1);
   assert.equal(result.data.months["2026-09"].actuals.loans["amazon-visa"].actual, 88.42);
