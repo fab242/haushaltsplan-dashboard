@@ -364,6 +364,7 @@ function clearInvalidAutoMatchedLoanPayments(data) {
 
 export function reconcileN26LoanPayments(source, transactions, matchedAt = new Date().toISOString()) {
   const data = structuredClone(source);
+  const clearedInvalidMatches = clearInvalidAutoMatchedLoanPayments(data);
   const planYear = Number(data.settings?.planYear);
   const usedTransactionIds = existingUsedTransactionIds(data);
   const eligible = (transactions || []).filter((transaction) => isEligibleTransaction(transaction, planYear, usedTransactionIds));
