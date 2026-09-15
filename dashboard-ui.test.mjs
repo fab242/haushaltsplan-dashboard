@@ -103,6 +103,11 @@ test("Kosten nach Kategorie folgen ausschließlich dem gewählten Monatsplan", (
   assert.match(app, /Keine geplanten Ausgaben in diesem Monat/);
 });
 
+test("Als erhalten markiertes Gehalt im Folgemonat zählt auch ohne nachträglich gespeichertes Datum", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  assert.match(app, /expectedPeriod && !paymentDate && \(stored\.status !== "Erhalten" \|\| num\(stored\.actual\) === null\)/);
+});
+
 test("Aufklappbare Kacheln lassen sich über die gesamte Kopfzeile bedienen", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
