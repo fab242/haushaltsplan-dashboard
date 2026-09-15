@@ -409,7 +409,10 @@
   function actualRecord(month, section, id, defaultStatus, expectedPeriod = "") {
     const stored = month.actuals?.[section]?.[id] || {};
     const paymentDate = String(stored.paymentDate || "");
-    if (expectedPeriod && (!paymentDate || !paymentDate.startsWith(expectedPeriod))) {
+    if (expectedPeriod && paymentDate && !paymentDate.startsWith(expectedPeriod)) {
+      return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingCounterparty: "" };
+    }
+    if (expectedPeriod && !paymentDate && (stored.status !== "Erhalten" || num(stored.actual) === null)) {
       return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingCounterparty: "" };
     }
     return {
