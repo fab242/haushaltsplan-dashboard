@@ -70,6 +70,7 @@
     masterSectionState: loadMasterSectionState(),
     unassignedN26Transactions: null,
     ollamaAnalysis: null,
+    admin: null,
   };
 
   const escapeHtml = (value) => String(value ?? "")
@@ -1687,11 +1688,35 @@
     });
   }
 
+  async function loadAdminStatus() {
+    const response = await fetch("/api/admin/status", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Administration konnte nicht geladen werden.");
+    ui.admin = result;
+  }
+
+  function renderAdmin() {
+    const status = ui.admin;
+    if (!status?.runtimeConfig) return pageHeader("Systemverwaltung", "Administration", status?.error || "Administration wird geladen.", "");
+    const row = (label, value) => `<div class="admin-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
+    return `${pageHeader("Systemverwaltung", "Administration", "Sensible Werte werden nur als Status angezeigt und nie im Browser übertragen.", "")}
+      <section class="admin-grid">
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Lokale KI</h2><p class="panel-copy">Diese nicht geheimen Werte liegen in PostgreSQL und gelten sofort.</p></div></div><div class="panel-body"><div class="field-grid">
+          <label class="field-label">Ollama-Adresse<input class="field-input" data-admin-field="ollamaBaseUrl" value="${escapeHtml(status.runtimeConfig.baseUrl)}" /></label>
+          <label class="field-label">Modell<input class="field-input" data-admin-field="ollamaModel" value="${escapeHtml(status.runtimeConfig.model)}" /></label>
+          <label class="field-label checkbox-label"><input type="checkbox" data-admin-field="ollamaEnabled"${status.runtimeConfig.enabled ? " checked" : ""} /> Lokale KI aktivieren</label>
+        </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-runtime">KI-Konfiguration speichern</button></div></div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Secret-Status</h2><p class="panel-copy">Inhalt bleibt in Secret-Dateien und wird nicht angezeigt.</p></div></div><div class="panel-body admin-list">${status.secrets.map((entry) => row(entry.name, entry.configured ? "Gesetzt" : "Fehlt")).join("")}${row("GitHub-Token", status.github.note)}</div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Docker-Konfiguration</h2><p class="panel-copy">Startwerte aus .env; Änderungen erfordern einen Neustart.</p></div></div><div class="panel-body admin-list">${status.config.map((entry) => row(entry.label, entry.value)).join("")}</div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Datenbank</h2><p class="panel-copy">Aktiver PostgreSQL-Speicher.</p></div></div><div class="panel-body admin-list">${row("Engine", status.database.engine)}${row("Datenbank", status.database.database)}${row("Benutzer", status.database.username)}${row("Letzte Speicherung", status.database.updatedAt ? bankingDate(status.database.updatedAt) : "–")}</div></article>
+      </section>`;
+  }
+
   function renderShell() {
     const positionKey = renderPositionKey();
     const renderPosition = captureRenderPosition(positionKey);
-    const page = ui.view === "master" ? renderMaster() : ui.view === "invoices" ? renderInvoices() : ui.view === "banking" ? renderBanking() : ui.view === "month" ? renderMonth() : renderOverview();
-    const viewLabel = ui.view === "master" ? "Stammdaten" : ui.view === "invoices" ? "Rechnungs-Posteingang" : ui.view === "banking" ? "Bankkonten" : ui.view === "month" ? `${MONTHS[ui.month]} ${data.settings.planYear}` : `Jahresübersicht ${data.settings.planYear}`;
+    const page = ui.view === "admin" ? renderAdmin() : ui.view === "master" ? renderMaster() : ui.view === "invoices" ? renderInvoices() : ui.view === "banking" ? renderBanking() : ui.view === "month" ? renderMonth() : renderOverview();
+    const viewLabel = ui.view === "admin" ? "Administration" : ui.view === "master" ? "Stammdaten" : ui.view === "invoices" ? "Rechnungs-Posteingang" : ui.view === "banking" ? "Bankkonten" : ui.view === "month" ? `${MONTHS[ui.month]} ${data.settings.planYear}` : `Jahresübersicht ${data.settings.planYear}`;
     root.innerHTML = `<div class="app-shell" data-theme="${ui.theme}">
       <aside class="sidebar">
         <div class="brand"><div class="brand-mark">H</div><div class="brand-copy"><strong>Haushaltsplan</strong><span>Finanzen im Griff</span></div></div>
@@ -1701,6 +1726,7 @@
           <button class="nav-button ${ui.view === "master" ? "is-active" : ""}" data-view="master"><span class="nav-icon">◆</span>Stammdaten</button>
           <button class="nav-button ${ui.view === "invoices" ? "is-active" : ""}" data-view="invoices"><span class="nav-icon">✉</span>Rechnungen${ui.invoiceInbox?.length ? `<span class="nav-badge">${ui.invoiceInbox.length}</span>` : ""}</button>
           <button class="nav-button ${ui.view === "banking" ? "is-active" : ""}" data-view="banking"><span class="nav-icon">€</span>Bankkonten</button>
+          <button class="nav-button ${ui.view === "admin" ? "is-active" : ""}" data-view="admin"><span class="nav-icon">⚙</span>Administration</button>
         </nav>
         <div class="nav-label">Planjahr</div>
         <div class="year-switcher" aria-label="Planjahr auswählen">
@@ -2062,12 +2088,23 @@
       } else if (ui.view === "banking") {
         await loadBanking({ providers: true });
         renderShell();
+      } else if (ui.view === "admin") {
+        try { await loadAdminStatus(); } catch (error) { ui.admin = { error: error.message }; }
+        renderShell();
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     const action = button.dataset.action;
-    if (action === "toggle-panel") {
+    if (action === "save-admin-runtime") {
+      const baseUrl = root.querySelector('[data-admin-field="ollamaBaseUrl"]')?.value.trim() || "";
+      const model = root.querySelector('[data-admin-field="ollamaModel"]')?.value.trim() || "";
+      const enabled = Boolean(root.querySelector('[data-admin-field="ollamaEnabled"]')?.checked);
+      const response = await fetch("/api/admin/runtime-config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ollamaBaseUrl: baseUrl, ollamaModel: model, ollamaEnabled: enabled }) });
+      const result = await response.json();
+      if (!response.ok) showToast(result.error || "KI-Konfiguration konnte nicht gespeichert werden.");
+      else { await loadAdminStatus(); renderShell(); showToast("KI-Konfiguration gespeichert."); }
+    } else if (action === "toggle-panel") {
       toggleCollapsiblePanel(button.closest(".panel"));
     } else if (action === "analyze-month-ai") {
       const period = monthKey(ui.month);
