@@ -1327,7 +1327,7 @@
         totalNote: n26PeriodAvailable ? "Inklusive aller N26-Unterkonten" : "N26 inklusive Unterkonten",
       })}
     </section>
-    ${ui.ollamaAnalysis?.period === selectedPeriod.key ? `<section class="panel" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">Lokale KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(ui.ollamaAnalysis.model || "Ollama")} aus aggregierten Monatswerten. Es werden keine Daten geändert.</p></div><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div><div class="panel-body">${ui.ollamaAnalysis.loading ? "<p>Analyse wird lokal erstellt …</p>" : `<div class="ai-analysis-result">${escapeHtml(ui.ollamaAnalysis.analysis || ui.ollamaAnalysis.error || "Keine Analyse verfügbar.").replaceAll("\n", "<br>")}</div>`}</div></section>` : ""}
+    ${ui.ollamaAnalysis?.period === selectedPeriod.key ? `<section class="panel local-ai-analysis" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">Lokale KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(ui.ollamaAnalysis.model || "Ollama")} aus aggregierten Monatswerten. Es werden keine Daten geändert.</p></div><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div><div class="panel-body">${ui.ollamaAnalysis.loading ? "<p>Analyse wird lokal erstellt …</p>" : `<div class="ai-analysis-result">${escapeHtml(ui.ollamaAnalysis.analysis || ui.ollamaAnalysis.error || "Keine Analyse verfügbar.").replaceAll("\n", "<br>")}</div>`}</div></section>` : ""}
     ${unassignedN26Panel(ui.unassignedN26Transactions)}
     <section class="month-grid-layout">${tileMarkup}</section>`;
   }
@@ -2071,18 +2071,46 @@
       toggleCollapsiblePanel(button.closest(".panel"));
     } else if (action === "analyze-month-ai") {
       const period = monthKey(ui.month);
-      ui.ollamaAnalysis = { period, loading: true, model: "Ollama" };
+      ui.ollamaAnalysis = { period, loading: true, analysis: "", model: "gemma4:e4b" };
       renderShell();
-      showToast("Lokale KI analysiert die Monatsübersicht …");
+      showToast("Lokale KI startet die Analyse …");
       try {
         const response = await fetch("/api/ollama/analyze", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(ollamaAnalysisPayload(ui.month)),
         });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Lokale KI-Analyse fehlgeschlagen.");
-        ui.ollamaAnalysis = { period, loading: false, analysis: result.analysis, model: result.model };
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          throw new Error(result.error || "Lokale KI-Analyse fehlgeschlagen.");
+        }
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error("Die lokale KI hat keine Antwort übertragen.");
+        const decoder = new TextDecoder();
+        let pending = "";
+        let analysis = "";
+        let model = "gemma4:e4b";
+        let lastRender = 0;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          pending += decoder.decode(value, { stream: true });
+          const lines = pending.split("\n");
+          pending = lines.pop() || "";
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const event = JSON.parse(line);
+            if (event.error) throw new Error(event.error);
+            if (event.delta) analysis += event.delta;
+            if (event.model) model = event.model;
+          }
+          if (Date.now() - lastRender > 250) {
+            ui.ollamaAnalysis = { period, loading: false, analysis, model };
+            renderShell();
+            lastRender = Date.now();
+          }
+        }
+        ui.ollamaAnalysis = { period, loading: false, analysis, model };
         showToast("Lokale KI-Analyse ist fertig.");
       } catch (error) {
         ui.ollamaAnalysis = { period, loading: false, error: error.message || "Lokale KI-Analyse fehlgeschlagen.", model: "Ollama" };
