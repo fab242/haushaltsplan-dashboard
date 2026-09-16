@@ -45,6 +45,9 @@ append_env_default GMAIL_APP_PASSWORD ""
 append_env_default GMAIL_INVOICE_LABEL Haushaltsplan/Rechnungen
 append_env_default GMAIL_PROCESSED_LABEL Haushaltsplan/Verarbeitet
 append_env_default GMAIL_POLL_MINUTES 5
+append_env_default OLLAMA_ENABLED false
+append_env_default OLLAMA_BASE_URL http://192.168.0.83:11434
+append_env_default OLLAMA_MODEL gemma4:e4b
 append_env_default ENABLE_BANKING_ENABLED false
 append_env_default ENABLE_BANKING_APPLICATION_ID ""
 append_env_default ENABLE_BANKING_REDIRECT_URL https://unraid.tail145be0.ts.net/api/banking/callback

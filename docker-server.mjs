@@ -23,6 +23,9 @@ const MAX_RECEIPT_BYTES = 30 * 1024 * 1024;
 const AUTH_USER = process.env.DASHBOARD_USER || "";
 const AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
 const AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
+const OLLAMA_ENABLED = String(process.env.OLLAMA_ENABLED || "false").toLowerCase() === "true";
+const OLLAMA_BASE_URL = String(process.env.OLLAMA_BASE_URL || "http://192.168.0.83:11434").replace(/\/+$/, "");
+const OLLAMA_MODEL = String(process.env.OLLAMA_MODEL || "gemma4:e4b").trim();
 const APP_VERSION = String(JSON.parse(await readFile(PACKAGE_FILE, "utf8")).version || "unbekannt");
 const MIME_TYPES = new Map([
   [".css", "text/css; charset=utf-8"],
@@ -112,6 +115,81 @@ async function readRequestJson(request) {
   }
 }
 
+function analysisNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.round(number * 100) / 100 : 0;
+}
+
+function cleanOllamaAnalysisPayload(payload) {
+  const period = /^20\d{2}-(0[1-9]|1[0-2])$/.test(String(payload?.period || "")) ? String(payload.period) : "";
+  if (!period) {
+    const error = new Error("Für die Analyse fehlt ein gültiger Budgetmonat.");
+    error.statusCode = 400;
+    throw error;
+  }
+  const totals = payload?.totals && typeof payload.totals === "object" ? payload.totals : {};
+  const forecast = payload?.forecast && typeof payload.forecast === "object" ? payload.forecast : {};
+  const categories = Array.isArray(payload?.categories) ? payload.categories.slice(0, 15).map((entry) => ({
+    category: String(entry?.category || "Sonstiges").slice(0, 60),
+    plan: analysisNumber(entry?.plan),
+    actual: analysisNumber(entry?.actual),
+  })) : [];
+  return {
+    period,
+    totals: {
+      incomePlan: analysisNumber(totals.incomePlan), incomeActual: analysisNumber(totals.incomeActual),
+      fixedPlan: analysisNumber(totals.fixedPlan), fixedActual: analysisNumber(totals.fixedActual),
+      loansPlan: analysisNumber(totals.loansPlan), loansActual: analysisNumber(totals.loansActual),
+      otherPlan: analysisNumber(totals.otherPlan), otherActual: analysisNumber(totals.otherActual),
+    },
+    forecast: { income: analysisNumber(forecast.income), expenses: analysisNumber(forecast.expenses), balance: analysisNumber(forecast.balance) },
+    categories,
+  };
+}
+
+async function runOllamaAnalysis(payload) {
+  if (!OLLAMA_ENABLED) {
+    const error = new Error("Die lokale KI ist nicht aktiviert. Setze OLLAMA_ENABLED=true in der .env und starte das Dashboard neu.");
+    error.statusCode = 503;
+    throw error;
+  }
+  if (!OLLAMA_MODEL) {
+    const error = new Error("Für die lokale KI ist kein Ollama-Modell konfiguriert.");
+    error.statusCode = 503;
+    throw error;
+  }
+  const prompt = [
+    "Du analysierst eine anonymisierte Monatsübersicht eines privaten Haushalts.",
+    "Antworte auf Deutsch, sachlich und kurz in Markdown mit genau diesen Abschnitten:",
+    "1. Kurzfazit, 2. Auffälligkeiten, 3. Kategorien, 4. Nächste Schritte.",
+    "Nenne nur Beobachtungen und unverbindliche Vorschläge. Erfinde keine Daten.",
+    "Du darfst keine Buchungen ändern, keine Überweisungen empfehlen und keine Entscheidungen treffen.",
+    "Die folgenden Daten enthalten nur aggregierte Monatswerte und Kategorien:",
+    JSON.stringify(payload),
+  ].join("\n");
+  let response;
+  try {
+    response = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: AbortSignal.timeout(90_000),
+      body: JSON.stringify({ model: OLLAMA_MODEL, prompt, stream: false, options: { temperature: 0.2 } }),
+    });
+  } catch (cause) {
+    const error = new Error(`Ollama ist nicht erreichbar (${OLLAMA_BASE_URL}).`);
+    error.statusCode = 502;
+    error.cause = cause;
+    throw error;
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !String(result.response || "").trim()) {
+    const error = new Error(String(result.error || "Ollama konnte keine Analyse erzeugen."));
+    error.statusCode = 502;
+    throw error;
+  }
+  return String(result.response).trim().slice(0, 12000);
+}
+
 async function readRequestBuffer(request, maximumBytes) {
   const chunks = [];
   let size = 0;
@@ -179,6 +257,7 @@ async function handleRequest(request, response) {
         lastRun: enableBanking.status().lastRun,
         lastError: Boolean(enableBanking.status().lastError),
       },
+      ollama: { enabled: OLLAMA_ENABLED, model: OLLAMA_MODEL || null },
     });
     return;
   }
@@ -227,6 +306,22 @@ async function handleRequest(request, response) {
 
   if (pathname === "/api/data" && request.method === "GET") {
     sendJson(response, 200, await database.read());
+    return;
+  }
+
+  if (pathname === "/api/ollama/status" && request.method === "GET") {
+    sendJson(response, 200, { enabled: OLLAMA_ENABLED, model: OLLAMA_MODEL || null });
+    return;
+  }
+
+  if (pathname === "/api/ollama/analyze" && request.method === "POST") {
+    try {
+      const payload = cleanOllamaAnalysisPayload(await readRequestJson(request));
+      const analysis = await runOllamaAnalysis(payload);
+      sendJson(response, 200, { analysis, model: OLLAMA_MODEL, period: payload.period });
+    } catch (error) {
+      sendJson(response, error.statusCode || 500, { error: error.message || "Die lokale KI-Analyse ist fehlgeschlagen." });
+    }
     return;
   }
 
