@@ -84,6 +84,12 @@ migrate_env_secret PGPASSWORD pg_password
 migrate_env_secret DASHBOARD_PASSWORD dashboard_password
 migrate_env_secret GMAIL_APP_PASSWORD gmail_app_password
 migrate_env_secret ENABLE_BANKING_APPLICATION_ID enable_banking_application_id
+
+# Nach erfolgreicher Migration bleiben Geheimnisse ausschließlich in secrets/.
+for key in PGPASSWORD DASHBOARD_PASSWORD GMAIL_APP_PASSWORD ENABLE_BANKING_APPLICATION_ID; do
+  sed -i "/^\${key}=/d" .env
+done
+
 if [ -z "$PGHOST_VALUE" ] || [ -z "$PGUSER_VALUE" ] || [ ! -s secrets/pg_password ]; then
   echo "PostgreSQL ist noch nicht vollständig konfiguriert." >&2
   echo "Bitte trage PGHOST und PGUSER in $SCRIPT_DIR/.env ein und lege das PostgreSQL-Passwort in $SCRIPT_DIR/secrets/pg_password ab." >&2
