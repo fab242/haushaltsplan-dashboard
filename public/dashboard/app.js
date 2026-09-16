@@ -69,6 +69,7 @@
     bulkSelections: {},
     masterSectionState: loadMasterSectionState(),
     unassignedN26Transactions: null,
+    ollamaAnalysis: null,
   };
 
   const escapeHtml = (value) => String(value ?? "")
@@ -1137,6 +1138,31 @@
     return Math.round(movement * 100) / 100;
   }
 
+  function ollamaAnalysisPayload(monthIndex) {
+    const model = monthModel(monthIndex);
+    const summary = model.summary;
+    const categoryTotals = new Map();
+    for (const item of [...model.fixed, ...model.other.filter((entry) => !entry.excludeFromPlan)]) {
+      const category = String(item.category || "Sonstiges");
+      const current = categoryTotals.get(category) || { category, plan: 0, actual: 0 };
+      current.plan += Number(item.plan || 0);
+      current.actual += Number(item.actual || 0);
+      categoryTotals.set(category, current);
+    }
+    const forecast = forecastForMonth(monthIndex);
+    return {
+      period: monthKey(monthIndex),
+      totals: {
+        incomePlan: summary.incomePlan, incomeActual: summary.incomeActual,
+        fixedPlan: summary.fixedPlan, fixedActual: summary.fixedActual,
+        loansPlan: summary.loanPlan, loansActual: summary.loanActual,
+        otherPlan: summary.otherPlan, otherActual: summary.otherActual,
+      },
+      forecast: { income: forecast.income, expenses: forecast.expenses, balance: forecast.balance },
+      categories: [...categoryTotals.values()].sort((left, right) => right.plan - left.plan),
+    };
+  }
+
   function renderMonth() {
     const model = monthModel(ui.month);
     const summary = model.summary;
@@ -1180,7 +1206,7 @@
         : "Keine N26-Salden verfügbar";
     const prev = (ui.month + 11) % 12;
     const next = (ui.month + 1) % 12;
-    const actions = `<div class="month-switcher"><button class="button" data-action="open-month" data-month="${prev}" aria-label="Vorheriger Monat">←</button><button class="button button-soft" data-view="overview">Jahr</button><button class="button" data-action="open-month" data-month="${next}" aria-label="Nächster Monat">→</button></div>`;
+    const actions = `<div class="month-switcher"><button class="button button-soft" data-action="analyze-month-ai">✨ KI-Analyse</button><button class="button" data-action="open-month" data-month="${prev}" aria-label="Vorheriger Monat">←</button><button class="button button-soft" data-view="overview">Jahr</button><button class="button" data-action="open-month" data-month="${next}" aria-label="Nächster Monat">→</button></div>`;
     const tileHeader = (id, title, copy, tileActions = "", movable = true) => `<div class="panel-header">
       <div class="tile-heading">
         ${movable ? `<div class="tile-controls" aria-label="Kachel verschieben">
@@ -1301,6 +1327,7 @@
         totalNote: n26PeriodAvailable ? "Inklusive aller N26-Unterkonten" : "N26 inklusive Unterkonten",
       })}
     </section>
+    ${ui.ollamaAnalysis?.period === selectedPeriod.key ? `<section class="panel" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">Lokale KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(ui.ollamaAnalysis.model || "Ollama")} aus aggregierten Monatswerten. Es werden keine Daten geändert.</p></div><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div><div class="panel-body">${ui.ollamaAnalysis.loading ? "<p>Analyse wird lokal erstellt …</p>" : `<div class="ai-analysis-result">${escapeHtml(ui.ollamaAnalysis.analysis || ui.ollamaAnalysis.error || "Keine Analyse verfügbar.").replaceAll("\n", "<br>")}</div>`}</div></section>` : ""}
     ${unassignedN26Panel(ui.unassignedN26Transactions)}
     <section class="month-grid-layout">${tileMarkup}</section>`;
   }
@@ -2042,6 +2069,29 @@
     const action = button.dataset.action;
     if (action === "toggle-panel") {
       toggleCollapsiblePanel(button.closest(".panel"));
+    } else if (action === "analyze-month-ai") {
+      const period = monthKey(ui.month);
+      ui.ollamaAnalysis = { period, loading: true, model: "Ollama" };
+      renderShell();
+      showToast("Lokale KI analysiert die Monatsübersicht …");
+      try {
+        const response = await fetch("/api/ollama/analyze", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(ollamaAnalysisPayload(ui.month)),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Lokale KI-Analyse fehlgeschlagen.");
+        ui.ollamaAnalysis = { period, loading: false, analysis: result.analysis, model: result.model };
+        showToast("Lokale KI-Analyse ist fertig.");
+      } catch (error) {
+        ui.ollamaAnalysis = { period, loading: false, error: error.message || "Lokale KI-Analyse fehlgeschlagen.", model: "Ollama" };
+        showToast(ui.ollamaAnalysis.error);
+      }
+      renderShell();
+    } else if (action === "close-ollama-analysis") {
+      ui.ollamaAnalysis = null;
+      renderShell();
     } else if (action === "scan-receipt") {
       root.querySelector("[data-receipt-input]")?.click();
     } else if (action === "cancel-receipt") {
