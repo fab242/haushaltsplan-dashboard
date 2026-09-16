@@ -293,6 +293,16 @@ export class PostgresDashboardDatabase {
     }
   }
 
+  async getRuntimeConfig() {
+    try { const parsed = JSON.parse(await this.getMeta("runtime_config", "{}")); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}; }
+    catch { return {}; }
+  }
+
+  async setRuntimeConfig(config) {
+    await this.setMeta("runtime_config", JSON.stringify(config));
+    return config;
+  }
+
   async setMeta(key, value) {
     await this.pool.query(`
       INSERT INTO haushaltsplan_meta (key, value) VALUES ($1, $2)

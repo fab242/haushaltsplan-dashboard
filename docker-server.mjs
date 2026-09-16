@@ -20,6 +20,14 @@ const PORT = Number(process.env.PORT) || 7777;
 const HOST = process.env.HOST || "0.0.0.0";
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_RECEIPT_BYTES = 30 * 1024 * 1024;
+const SECRET_ENV_NAMES = ["PGPASSWORD", "DASHBOARD_PASSWORD", "GMAIL_APP_PASSWORD", "ENABLE_BANKING_APPLICATION_ID"];
+for (const name of SECRET_ENV_NAMES) {
+  const secretFile = String(process.env[`${name}_FILE`] || "").trim();
+  if (!process.env[name] && secretFile) {
+    try { process.env[name] = (await readFile(secretFile, "utf8")).replace(/\r?\n$/, ""); }
+    catch { console.warn(`Secret-Datei für ${name} konnte nicht gelesen werden.`); }
+  }
+}
 const AUTH_USER = process.env.DASHBOARD_USER || "";
 const AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
 const AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
@@ -43,6 +51,9 @@ const database = await PostgresDashboardDatabase.connect({
   seedFile: SEED_FILE,
   legacyJsonFile: LEGACY_JSON_FILE,
 });
+const runtimeDefaults = { ollamaEnabled: OLLAMA_ENABLED, ollamaBaseUrl: OLLAMA_BASE_URL, ollamaModel: OLLAMA_MODEL };
+let runtimeConfig = { ...runtimeDefaults, ...(await database.getRuntimeConfig()) };
+const activeOllamaConfig = () => ({ enabled: Boolean(runtimeConfig.ollamaEnabled), baseUrl: String(runtimeConfig.ollamaBaseUrl || OLLAMA_BASE_URL).replace(/\/+$/, ""), model: String(runtimeConfig.ollamaModel || OLLAMA_MODEL).trim() });
 const gmailImporter = new GmailInvoiceImporter(database);
 const enableBanking = new EnableBankingConnector(database, () => {}, {
   afterSync: async () => {
@@ -52,6 +63,21 @@ const enableBanking = new EnableBankingConnector(database, () => {}, {
   },
 });
 
+function sanitizeRuntimeConfig(payload) {
+  const value = payload && typeof payload === "object" ? payload : {};
+  const baseUrl = String(value.ollamaBaseUrl || "").trim().replace(/\/+$/, "");
+  const model = String(value.ollamaModel || "").trim();
+  if (!/^https?:\/\/[^\s]+$/i.test(baseUrl)) throw new Error("Die Ollama-Adresse muss mit http:// oder https:// beginnen.");
+  if (!/^[a-zA-Z0-9._:-]{1,120}$/.test(model)) throw new Error("Der Ollama-Modellname enthält ungültige Zeichen.");
+  return { ollamaEnabled: Boolean(value.ollamaEnabled), ollamaBaseUrl: baseUrl, ollamaModel: model };
+}
+function adminStatusPayload(databaseStatus) {
+  return { protected: AUTH_ENABLED, runtimeConfig: activeOllamaConfig(),
+    database: { engine: databaseStatus.engine, database: databaseStatus.database, username: databaseStatus.username, updatedAt: databaseStatus.updatedAt },
+    config: [{ label: "PostgreSQL-Host", value: process.env.PGHOST || "nicht gesetzt" },{ label: "PostgreSQL-Port", value: process.env.PGPORT || "5432" },{ label: "PostgreSQL-Datenbank", value: process.env.PGDATABASE || "haushaltsplan" },{ label: "Zeitzone", value: process.env.TZ || "Europe/Berlin" },{ label: "Enable Banking", value: String(process.env.ENABLE_BANKING_ENABLED || "false") },{ label: "Gmail-Import", value: String(process.env.GMAIL_ENABLED || "false") }],
+    secrets: SECRET_ENV_NAMES.map((name) => ({ name, configured: Boolean(process.env[name]) })),
+    github: { note: "GitHub-Tokens werden bewusst nicht im Dashboard oder Container gespeichert." } };
+}
 function sendJson(response, status, payload) {
   const body = JSON.stringify(payload);
   response.writeHead(status, {
@@ -149,7 +175,7 @@ function cleanOllamaAnalysisPayload(payload) {
 
 async function runOllamaAnalysis(payload) {
   if (!OLLAMA_ENABLED) {
-    const error = new Error("Die lokale KI ist nicht aktiviert. Setze OLLAMA_ENABLED=true in der .env und starte das Dashboard neu.");
+    const error = new Error("Die lokale KI ist im Admin-Panel deaktiviert.");
     error.statusCode = 503;
     throw error;
   }
@@ -169,11 +195,11 @@ async function runOllamaAnalysis(payload) {
   ].join("\n");
   let response;
   try {
-    response = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+    response = await fetch(`${ollamaConfig.baseUrl}/api/generate`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       signal: AbortSignal.timeout(90_000),
-      body: JSON.stringify({ model: OLLAMA_MODEL, prompt, stream: false, options: { temperature: 0.2 } }),
+      body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: false, options: { temperature: 0.2 } }),
     });
   } catch (cause) {
     const error = new Error(`Ollama ist nicht erreichbar (${OLLAMA_BASE_URL}).`);
@@ -257,7 +283,7 @@ async function handleRequest(request, response) {
         lastRun: enableBanking.status().lastRun,
         lastError: Boolean(enableBanking.status().lastError),
       },
-      ollama: { enabled: OLLAMA_ENABLED, model: OLLAMA_MODEL || null },
+      ollama: activeOllamaConfig(),
     });
     return;
   }
@@ -309,15 +335,25 @@ async function handleRequest(request, response) {
     return;
   }
 
+  if (pathname.startsWith("/api/admin/") && !AUTH_ENABLED) {
+    sendJson(response, 403, { error: "Die Administration ist erst nach Aktivierung von DASHBOARD_USER und DASHBOARD_PASSWORD verfügbar." }); return;
+  }
+  if (pathname === "/api/admin/status" && request.method === "GET") {
+    sendJson(response, 200, adminStatusPayload(await database.status())); return;
+  }
+  if (pathname === "/api/admin/runtime-config" && request.method === "PUT") {
+    try { runtimeConfig = sanitizeRuntimeConfig(await readRequestJson(request)); await database.setRuntimeConfig(runtimeConfig); sendJson(response, 200, { saved: true, runtimeConfig: activeOllamaConfig() }); }
+    catch (error) { sendJson(response, 422, { error: error.message || "Die Konfiguration ist ungültig." }); } return;
+  }
   if (pathname === "/api/ollama/status" && request.method === "GET") {
-    sendJson(response, 200, { enabled: OLLAMA_ENABLED, model: OLLAMA_MODEL || null });
-    return;
+    sendJson(response, 200, activeOllamaConfig()); return;
   }
 
   if (pathname === "/api/ollama/analyze" && request.method === "POST") {
     try {
       const payload = cleanOllamaAnalysisPayload(await readRequestJson(request));
-      if (!OLLAMA_ENABLED) {
+      const ollamaConfig = activeOllamaConfig();
+      if (!ollamaConfig.enabled) {
         const error = new Error("Die lokale KI ist nicht aktiviert. Setze OLLAMA_ENABLED=true in der .env und starte das Dashboard neu.");
         error.statusCode = 503;
         throw error;
@@ -331,11 +367,11 @@ async function handleRequest(request, response) {
         "Die folgenden Daten enthalten nur aggregierte Monatswerte und Kategorien:",
         JSON.stringify(payload),
       ].join("\n");
-      const upstream = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+      const upstream = await fetch(`${ollamaConfig.baseUrl}/api/generate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(600_000),
-        body: JSON.stringify({ model: OLLAMA_MODEL, prompt, stream: true, options: { temperature: 0.2 } }),
+        body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: true, options: { temperature: 0.2 } }),
       });
       if (!upstream.ok || !upstream.body) {
         const result = await upstream.json().catch(() => ({}));
@@ -357,7 +393,7 @@ async function handleRequest(request, response) {
           try {
             const event = JSON.parse(line);
             if (event.response) emit({ delta: String(event.response) });
-            if (event.done) emit({ done: true, model: OLLAMA_MODEL, period: payload.period });
+            if (event.done) emit({ done: true, model: ollamaConfig.model, period: payload.period });
           } catch { /* Ungültige Ollama-Zeile überspringen. */ }
         }
       }

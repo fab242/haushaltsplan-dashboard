@@ -22,7 +22,10 @@ services:
       PGPORT: "${PGPORT:-5432}"
       PGDATABASE: "${PGDATABASE:-haushaltsplan}"
       PGUSER: "${PGUSER}"
-      PGPASSWORD: "${PGPASSWORD}"
+      PGPASSWORD_FILE: "/run/secrets/pg_password"
+      DASHBOARD_PASSWORD_FILE: "/run/secrets/dashboard_password"
+      GMAIL_APP_PASSWORD_FILE: "/run/secrets/gmail_app_password"
+      ENABLE_BANKING_APPLICATION_ID_FILE: "/run/secrets/enable_banking_application_id"
       PGSSLMODE: "${PGSSLMODE:-disable}"
       PGPOOL_MAX: "${PGPOOL_MAX:-5}"
       DASHBOARD_USER: "${DASHBOARD_USER:-}"
@@ -46,5 +49,20 @@ services:
       ENABLE_BANKING_OVERLAP_DAYS: "${ENABLE_BANKING_OVERLAP_DAYS:-2}"
       ENABLE_BANKING_ACCOUNT_REFRESH_HOURS: "${ENABLE_BANKING_ACCOUNT_REFRESH_HOURS:-168}"
       ENABLE_BANKING_INITIAL_DATE: "${ENABLE_BANKING_INITIAL_DATE:-2000-01-01}"
+    secrets:
+      - pg_password
+      - dashboard_password
+      - gmail_app_password
+      - enable_banking_application_id
     volumes:
       - ./data:/app/data
+
+secrets:
+  pg_password:
+    file: ./secrets/pg_password
+  dashboard_password:
+    file: ./secrets/dashboard_password
+  gmail_app_password:
+    file: ./secrets/gmail_app_password
+  enable_banking_application_id:
+    file: ./secrets/enable_banking_application_id
