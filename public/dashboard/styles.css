@@ -2814,3 +2814,8 @@ body {
 .month-table-scroll.table-scroll .data-table td:last-child {
   padding-right: 29px;
 }
+
+
+.local-ai-analysis {
+  margin-bottom: 28px;
+}
