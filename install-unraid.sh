@@ -67,10 +67,26 @@ fi
 
 PGHOST_VALUE="$(sed -n 's/^PGHOST=//p' .env | tail -n 1)"
 PGUSER_VALUE="$(sed -n 's/^PGUSER=//p' .env | tail -n 1)"
-PGPASSWORD_VALUE="$(sed -n 's/^PGPASSWORD=//p' .env | tail -n 1)"
-if [ -z "$PGHOST_VALUE" ] || [ -z "$PGUSER_VALUE" ] || [ -z "$PGPASSWORD_VALUE" ] || [ "$PGPASSWORD_VALUE" = "BITTE_AENDERN" ]; then
+mkdir -p secrets
+chmod 700 secrets 2>/dev/null || true
+migrate_env_secret() {
+  key="$1"
+  file="$2"
+  value="$(sed -n "s/^${key}=//p" .env | tail -n 1)"
+  if [ ! -s "secrets/$file" ] && [ -n "$value" ] && [ "$value" != "BITTE_AENDERN" ]; then
+    (umask 077; printf '%s' "$value" > "secrets/$file")
+    echo "$key wurde nach secrets/$file migriert."
+  fi
+  [ -e "secrets/$file" ] || (umask 077; : > "secrets/$file")
+  chmod 600 "secrets/$file" 2>/dev/null || true
+}
+migrate_env_secret PGPASSWORD pg_password
+migrate_env_secret DASHBOARD_PASSWORD dashboard_password
+migrate_env_secret GMAIL_APP_PASSWORD gmail_app_password
+migrate_env_secret ENABLE_BANKING_APPLICATION_ID enable_banking_application_id
+if [ -z "$PGHOST_VALUE" ] || [ -z "$PGUSER_VALUE" ] || [ ! -s secrets/pg_password ]; then
   echo "PostgreSQL ist noch nicht vollständig konfiguriert." >&2
-  echo "Bitte trage PGHOST, PGDATABASE, PGUSER und PGPASSWORD in $SCRIPT_DIR/.env ein und starte das Skript erneut." >&2
+  echo "Bitte trage PGHOST und PGUSER in $SCRIPT_DIR/.env ein und lege das PostgreSQL-Passwort in $SCRIPT_DIR/secrets/pg_password ab." >&2
   exit 1
 fi
 
