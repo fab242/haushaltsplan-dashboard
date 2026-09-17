@@ -2082,6 +2082,10 @@
     const button = event.target.closest("button, tr[data-action]");
     if (!button) return;
     if (button.dataset.view) {
+      if (button.dataset.view === "admin") {
+        window.location.assign("/api/admin/login");
+        return;
+      }
       ui.view = button.dataset.view;
       clearSelections();
       renderShell();
@@ -2742,9 +2746,19 @@
       ui.month = today.getMonth();
       const query = new URLSearchParams(window.location.search);
       const bankingResult = query.get("banking");
-      ui.view = bankingResult ? "banking" : "month";
+      const adminResult = query.get("admin") === "1";
+      ui.view = adminResult ? "admin" : bankingResult ? "banking" : "month";
       ensureMonth(ui.month);
       renderShell();
+      if (adminResult) {
+        loadAdminStatus().then(() => {
+          renderShell();
+          history.replaceState({}, "", "/dashboard/");
+        }).catch((error) => {
+          ui.admin = { error: error.message || "Administration konnte nicht geladen werden." };
+          renderShell();
+        });
+      }
       loadN26Budget().then(() => {
         if (ui.view === "month") renderShell();
       });
