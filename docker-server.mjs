@@ -102,7 +102,7 @@ function addSecurityHeaders(response) {
 }
 
 function authorized(request) {
-  if (!AUTH_ENABLED) return true;
+  if (!AUTH_ENABLED) return false;
   const header = request.headers.authorization || "";
   if (!header.startsWith("Basic ")) return false;
   try {
@@ -330,8 +330,18 @@ async function handleRequest(request, response) {
     return;
   }
 
-  if (!authorized(request)) {
-    requireAuthorization(response);
+  if (pathname === "/api/admin/login" && request.method === "GET") {
+    if (!AUTH_ENABLED) {
+      response.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+      response.end("Administration ist nicht aktiviert.");
+      return;
+    }
+    if (!authorized(request)) {
+      requireAuthorization(response);
+      return;
+    }
+    response.writeHead(303, { Location: "/dashboard/?admin=1" });
+    response.end();
     return;
   }
 
@@ -342,6 +352,10 @@ async function handleRequest(request, response) {
 
   if (pathname.startsWith("/api/admin/") && !AUTH_ENABLED) {
     sendJson(response, 403, { error: "Die Administration ist erst nach Aktivierung von DASHBOARD_USER und DASHBOARD_PASSWORD verfügbar." }); return;
+  }
+  if (pathname.startsWith("/api/admin/") && !authorized(request)) {
+    requireAuthorization(response);
+    return;
   }
   if (pathname === "/api/admin/status" && request.method === "GET") {
     sendJson(response, 200, adminStatusPayload(await database.status())); return;
