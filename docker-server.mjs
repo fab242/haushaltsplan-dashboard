@@ -74,7 +74,12 @@ function sanitizeRuntimeConfig(payload) {
 function adminStatusPayload(databaseStatus) {
   return { protected: AUTH_ENABLED, runtimeConfig: activeOllamaConfig(),
     database: { engine: databaseStatus.engine, database: databaseStatus.database, username: databaseStatus.username, updatedAt: databaseStatus.updatedAt },
-    config: [{ label: "PostgreSQL-Host", value: process.env.PGHOST || "nicht gesetzt" },{ label: "PostgreSQL-Port", value: process.env.PGPORT || "5432" },{ label: "PostgreSQL-Datenbank", value: process.env.PGDATABASE || "haushaltsplan" },{ label: "Zeitzone", value: process.env.TZ || "Europe/Berlin" },{ label: "Enable Banking", value: String(process.env.ENABLE_BANKING_ENABLED || "false") },{ label: "Gmail-Import", value: String(process.env.GMAIL_ENABLED || "false") }],
+    config: [
+      ["PUID", process.env.PUID || "99"], ["PGID", process.env.PGID || "100"], ["Zeitzone", process.env.TZ || "Europe/Berlin"],
+      ["PostgreSQL-Host", process.env.PGHOST || "nicht gesetzt"], ["PostgreSQL-Port", process.env.PGPORT || "5432"], ["PostgreSQL-Datenbank", process.env.PGDATABASE || "haushaltsplan"], ["PostgreSQL-Benutzer", process.env.PGUSER || "nicht gesetzt"], ["PostgreSQL TLS", process.env.PGSSLMODE || "disable"], ["PostgreSQL Pool", process.env.PGPOOL_MAX || "5"],
+      ["Dashboard-Benutzer", AUTH_USER || "nicht gesetzt"], ["Gmail-Import", String(process.env.GMAIL_ENABLED || "false")], ["Gmail-Benutzer", process.env.GMAIL_USER || "nicht gesetzt"], ["Gmail-Intervall", `${process.env.GMAIL_POLL_MINUTES || "5"} Minuten`],
+      ["Enable Banking", String(process.env.ENABLE_BANKING_ENABLED || "false")], ["Banking-Land", process.env.ENABLE_BANKING_COUNTRY || "DE"], ["Banking-Intervall", `${process.env.ENABLE_BANKING_SYNC_MINUTES || "360"} Minuten`], ["Banking-Callback", process.env.ENABLE_BANKING_REDIRECT_URL || "nicht gesetzt"],
+    ].map(([label, value]) => ({ label, value })),
     secrets: SECRET_ENV_NAMES.map((name) => ({ name, configured: Boolean(process.env[name]) })),
     github: { note: "GitHub-Tokens werden bewusst nicht im Dashboard oder Container gespeichert." } };
 }
@@ -344,6 +349,28 @@ async function handleRequest(request, response) {
   if (pathname === "/api/admin/runtime-config" && request.method === "PUT") {
     try { runtimeConfig = sanitizeRuntimeConfig(await readRequestJson(request)); await database.setRuntimeConfig(runtimeConfig); sendJson(response, 200, { saved: true, runtimeConfig: activeOllamaConfig() }); }
     catch (error) { sendJson(response, 422, { error: error.message || "Die Konfiguration ist ungültig." }); } return;
+  }
+  if (pathname === "/api/admin/test/database" && request.method === "POST") {
+    const status = await database.status();
+    sendJson(response, 200, { ok: true, message: `PostgreSQL verbunden: ${status.database} als ${status.username}.` }); return;
+  }
+  if (pathname === "/api/admin/test/ollama" && request.method === "POST") {
+    try {
+      const config = activeOllamaConfig();
+      const upstream = await fetch(`${config.baseUrl}/api/tags`, { signal: AbortSignal.timeout(10_000) });
+      const result = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) throw new Error(result.error || "Ollama antwortet nicht.");
+      const models = (result.models || []).map((entry) => entry.name).filter(Boolean);
+      sendJson(response, 200, { ok: true, message: `Ollama erreichbar. Modelle: ${models.join(", ") || "keine"}.` });
+    } catch (error) { sendJson(response, 502, { ok: false, error: error.message || "Ollama ist nicht erreichbar." }); }
+    return;
+  }
+  if (pathname === "/api/admin/test/banking" && request.method === "POST") {
+    try {
+      const result = await enableBanking.testConnection();
+      sendJson(response, 200, { ok: Boolean(result.ok), message: result.ok ? "Enable Banking ist erreichbar." : result.error || "Enable Banking ist nicht erreichbar." });
+    } catch (error) { sendJson(response, 502, { ok: false, error: error.message || "Enable Banking ist nicht erreichbar." }); }
+    return;
   }
   if (pathname === "/api/ollama/status" && request.method === "GET") {
     sendJson(response, 200, activeOllamaConfig()); return;
