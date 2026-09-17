@@ -36,7 +36,6 @@ append_env_default PGHOST 192.168.0.83
 append_env_default PGPORT 5432
 append_env_default PGDATABASE haushaltsplan
 append_env_default PGUSER haushaltsplan
-append_env_default PGPASSWORD BITTE_AENDERN
 append_env_default PGSSLMODE disable
 append_env_default PGPOOL_MAX 5
 append_env_default GMAIL_ENABLED false
@@ -104,7 +103,11 @@ PGID="${PGID:-100}"
 
 if command -v chown >/dev/null 2>&1; then
   chown -R "$PUID:$PGID" data 2>/dev/null || true
+  chown root:"$PGID" secrets 2>/dev/null || true
+  chown root:"$PGID" secrets/* 2>/dev/null || true
 fi
+chmod 750 secrets 2>/dev/null || true
+chmod 640 secrets/* 2>/dev/null || true
 if [ -f data/enable-banking-private.pem ]; then
   chmod 600 data/enable-banking-private.pem 2>/dev/null || true
 fi
