@@ -101,7 +101,8 @@ if command -v chown >/dev/null 2>&1; then
   chown root:100 secrets secrets/* config config/settings.json 2>/dev/null || true
 fi
 chmod 750 secrets config 2>/dev/null || true
-chmod 640 secrets/* config/settings.json 2>/dev/null || true
+chmod 660 secrets/* 2>/dev/null || true
+chmod 640 config/settings.json 2>/dev/null || true
 [ ! -f data/enable-banking-private.pem ] || chmod 600 data/enable-banking-private.pem 2>/dev/null || true
 
 echo "Dashboard wird ohne alten Docker-Build-Cache aktualisiert …"
