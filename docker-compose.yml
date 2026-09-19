@@ -26,4 +26,4 @@ services:
     volumes:
       - ./data:/app/data
       - ./config:/app/config:ro
-      - ./secrets:/run/haushaltsplan-secrets:ro
+      - ./secrets:/run/haushaltsplan-secrets
