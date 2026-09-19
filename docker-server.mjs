@@ -1,7 +1,7 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, stat, readFile } from "node:fs/promises";
+import { mkdir, stat, readFile, writeFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateDashboardData } from "./database.mjs";
@@ -42,6 +42,8 @@ const HOST = process.env.HOST || "0.0.0.0";
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_RECEIPT_BYTES = 30 * 1024 * 1024;
 const SECRET_ENV_NAMES = ["PGPASSWORD", "DASHBOARD_PASSWORD", "GMAIL_APP_PASSWORD", "ENABLE_BANKING_APPLICATION_ID"];
+const ADMIN_EDITABLE_SECRETS = new Map([["dashboardPassword", "dashboard_password"], ["gmailAppPassword", "gmail_app_password"], ["enableBankingApplicationId", "enable_banking_application_id"]]);
+const SECRET_DIRECTORY = "/run/haushaltsplan-secrets";
 for (const name of SECRET_ENV_NAMES) {
   const secretFile = String(process.env[`${name}_FILE`] || "").trim();
   if (!process.env[name] && secretFile) {
@@ -424,6 +426,27 @@ async function handleRequest(request, response) {
   if (pathname === "/api/admin/runtime-config" && request.method === "PUT") {
     try { runtimeConfig = sanitizeRuntimeConfig(await readRequestJson(request)); await database.setRuntimeConfig(runtimeConfig); sendJson(response, 200, { saved: true, runtimeConfig: activeOllamaConfig() }); }
     catch (error) { sendJson(response, 422, { error: error.message || "Die Konfiguration ist ungültig." }); } return;
+  }
+  if (pathname === "/api/admin/secrets" && request.method === "PUT") {
+    try {
+      const payload = await readRequestJson(request);
+      const updated = [];
+      for (const [field, filename] of ADMIN_EDITABLE_SECRETS) {
+        if (payload[field] === undefined) continue;
+        const value = String(payload[field] || "");
+        if (!value || value.length > 4096 || /\0/.test(value)) throw new Error("Ein Zugangswert ist ungültig.");
+        const target = path.join(SECRET_DIRECTORY, filename);
+        const temporary = target + ".new-" + randomUUID();
+        await writeFile(temporary, value, { mode: 0o660 });
+        await rename(temporary, target);
+        updated.push(field);
+      }
+      if (!updated.length) throw new Error("Es wurde kein neuer Zugangswert eingegeben.");
+      sendJson(response, 200, { saved: true, updated, restartRequired: true });
+    } catch (error) {
+      sendJson(response, 422, { error: error.message || "Zugangsdaten konnten nicht gespeichert werden." });
+    }
+    return;
   }
   if (pathname === "/api/admin/test/database" && request.method === "POST") {
     const status = await database.status();
