@@ -479,7 +479,7 @@ async function handleRequest(request, response) {
       const payload = cleanOllamaAnalysisPayload(await readRequestJson(request));
       const ollamaConfig = activeOllamaConfig();
       if (!ollamaConfig.enabled) {
-        const error = new Error("Die lokale KI ist nicht aktiviert. Setze OLLAMA_ENABLED=true in der .env und starte das Dashboard neu.");
+        const error = new Error("Die lokale KI ist im Admin-Panel deaktiviert.");
         error.statusCode = 503;
         throw error;
       }
@@ -496,46 +496,16 @@ async function handleRequest(request, response) {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(600_000),
-        body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: true, options: { temperature: 0.2 } }),
+        body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: false, think: false, options: { temperature: 0.2 } }),
       });
-      if (!upstream.ok || !upstream.body) {
-        const result = await upstream.json().catch(() => ({}));
-        throw new Error(String(result.error || "Ollama konnte die Analyse nicht starten."));
-      }
-      response.writeHead(200, {
-        "Content-Type": "application/x-ndjson; charset=utf-8",
-        "Cache-Control": "no-store",
-        "X-Accel-Buffering": "no",
-      });
-      let pending = "";
-      const emit = (message) => response.write(`${JSON.stringify(message)}\n`);
-      for await (const chunk of upstream.body) {
-        pending += Buffer.from(chunk).toString("utf8");
-        const lines = pending.split("\n");
-        pending = lines.pop() || "";
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          try {
-            const event = JSON.parse(line);
-            if (event.response) emit({ delta: String(event.response) });
-            if (event.done) emit({ done: true, model: ollamaConfig.model, period: payload.period });
-          } catch { /* Ungültige Ollama-Zeile überspringen. */ }
-        }
-      }
-      if (pending.trim()) {
-        try {
-          const event = JSON.parse(pending);
-          if (event.response) emit({ delta: String(event.response) });
-        } catch { /* Ungültige Restzeile überspringen. */ }
-      }
-      response.end();
+      const result = await upstream.json().catch(() => ({}));
+      const analysis = String(result.response || "").trim();
+      if (!upstream.ok || !analysis) throw new Error(String(result.error || "Ollama hat keine sichtbare Analyse zurückgegeben."));
+      const body = JSON.stringify({ delta: analysis, done: true, model: ollamaConfig.model, period: payload.period }) + "\n";
+      response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Content-Length": Buffer.byteLength(body), "Cache-Control": "no-store" });
+      response.end(body);
     } catch (error) {
-      if (response.headersSent) {
-        response.write(`${JSON.stringify({ error: error.message || "Die lokale KI-Analyse ist fehlgeschlagen." })}\n`);
-        response.end();
-      } else {
-        sendJson(response, error.statusCode || 502, { error: error.message || "Die lokale KI-Analyse ist fehlgeschlagen." });
-      }
+      sendJson(response, error.statusCode || 502, { error: error.message || "Die lokale KI-Analyse ist fehlgeschlagen." });
     }
     return;
   }
