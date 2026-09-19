@@ -14,6 +14,27 @@ const APP_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_ROOT = path.join(APP_ROOT, "public", "dashboard");
 const SEED_FILE = path.join(PUBLIC_ROOT, "seed.json");
 const PACKAGE_FILE = path.join(APP_ROOT, "package.json");
+const CONFIG_FILE = process.env.CONFIG_FILE || path.join(APP_ROOT, "config", "settings.json");
+const CONFIG_ENV_KEYS = [
+  "PUID", "PGID", "TZ",
+  "PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGSSLMODE", "PGPOOL_MAX",
+  "DASHBOARD_USER",
+  "GMAIL_ENABLED", "GMAIL_USER", "GMAIL_INVOICE_LABEL", "GMAIL_PROCESSED_LABEL", "GMAIL_POLL_MINUTES",
+  "OLLAMA_ENABLED", "OLLAMA_BASE_URL", "OLLAMA_MODEL",
+  "ENABLE_BANKING_ENABLED", "ENABLE_BANKING_REDIRECT_URL", "ENABLE_BANKING_COUNTRY",
+  "ENABLE_BANKING_SYNC_MINUTES", "ENABLE_BANKING_COOLDOWN_HOURS", "ENABLE_BANKING_OVERLAP_DAYS",
+  "ENABLE_BANKING_ACCOUNT_REFRESH_HOURS", "ENABLE_BANKING_INITIAL_DATE",
+];
+try {
+  const config = JSON.parse(await readFile(CONFIG_FILE, "utf8"));
+  for (const key of CONFIG_ENV_KEYS) {
+    if (process.env[key] === undefined && config[key] !== undefined && config[key] !== null) {
+      process.env[key] = String(config[key]);
+    }
+  }
+} catch (error) {
+  console.warn(`Konfigurationsdatei konnte nicht gelesen werden: ${error.message}`);
+}
 const SQLITE_DATABASE_FILE = path.resolve(process.env.SQLITE_DATABASE_FILE || process.env.DATABASE_FILE || path.join(APP_ROOT, "data", "household.sqlite"));
 const LEGACY_JSON_FILE = path.resolve(process.env.LEGACY_JSON_FILE || path.join(APP_ROOT, "data", "household.json"));
 const PORT = Number(process.env.PORT) || 7777;

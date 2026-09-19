@@ -8,7 +8,6 @@ if ! command -v docker >/dev/null 2>&1; then
   echo "Docker wurde nicht gefunden. Bitte Docker in Unraid aktivieren." >&2
   exit 1
 fi
-
 if docker compose version >/dev/null 2>&1; then
   COMPOSE="docker compose"
 elif command -v docker-compose >/dev/null 2>&1; then
@@ -18,120 +17,106 @@ else
   exit 1
 fi
 
-if [ ! -f .env ]; then
-  cp .env.example .env
-  echo ".env wurde aus der Vorlage angelegt."
-fi
+mkdir -p config data secrets
+chmod 700 secrets 2>/dev/null || true
 
-append_env_default() {
+read_legacy() {
   key="$1"
-  value="$2"
-  if ! grep -q "^${key}=" .env; then
-    printf '\n%s=%s\n' "$key" "$value" >> .env
+  default="$2"
+  if [ -f .env ]; then
+    value="$(sed -n "s/^$key=//p" .env | tail -n 1)"
+    if [ -n "$value" ]; then
+      printf '%s' "$value"
+      return
+    fi
   fi
+  printf '%s' "$default"
+}
+json_escape() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+write_setting() {
+  key="$1"
+  value="$(json_escape "$2")"
+  printf '  "%s": "%s"' "$key" "$value"
 }
 
-# Ergänzt bestehende Installationen, deren .env noch aus der SQLite-Version stammt.
-append_env_default PGHOST 192.168.0.83
-append_env_default PGPORT 5432
-append_env_default PGDATABASE haushaltsplan
-append_env_default PGUSER haushaltsplan
-append_env_default PGSSLMODE disable
-append_env_default PGPOOL_MAX 5
-append_env_default GMAIL_ENABLED false
-append_env_default GMAIL_USER ""
-append_env_default GMAIL_APP_PASSWORD ""
-append_env_default GMAIL_INVOICE_LABEL Haushaltsplan/Rechnungen
-append_env_default GMAIL_PROCESSED_LABEL Haushaltsplan/Verarbeitet
-append_env_default GMAIL_POLL_MINUTES 5
-append_env_default OLLAMA_ENABLED false
-append_env_default OLLAMA_BASE_URL http://192.168.0.83:11434
-append_env_default OLLAMA_MODEL gemma4:e4b
-append_env_default ENABLE_BANKING_ENABLED false
-append_env_default ENABLE_BANKING_APPLICATION_ID ""
-append_env_default ENABLE_BANKING_REDIRECT_URL https://unraid.tail145be0.ts.net/api/banking/callback
-append_env_default ENABLE_BANKING_COUNTRY DE
-append_env_default ENABLE_BANKING_SYNC_MINUTES 360
-append_env_default ENABLE_BANKING_COOLDOWN_HOURS 6
-append_env_default ENABLE_BANKING_OVERLAP_DAYS 2
-append_env_default ENABLE_BANKING_ACCOUNT_REFRESH_HOURS 168
-append_env_default ENABLE_BANKING_INITIAL_DATE 2000-01-01
-
-# Frühere PostgreSQL-Pakete verwendeten "prefer". node-postgres versucht damit
-# TLS, auch wenn das lokale Unraid-PostgreSQL kein TLS anbietet.
-if [ "$(sed -n 's/^PGSSLMODE=//p' .env | tail -n 1)" = "prefer" ]; then
-  sed -i 's/^PGSSLMODE=prefer$/PGSSLMODE=disable/' .env
-  echo "PGSSLMODE wurde für das lokale PostgreSQL auf disable gesetzt."
+if [ ! -f config/settings.json ]; then
+  {
+    echo "{"
+    write_setting PUID "$(read_legacy PUID 99)"; echo ","
+    write_setting PGID "$(read_legacy PGID 100)"; echo ","
+    write_setting TZ "$(read_legacy TZ Europe/Berlin)"; echo ","
+    write_setting PGHOST "$(read_legacy PGHOST 192.168.0.83)"; echo ","
+    write_setting PGPORT "$(read_legacy PGPORT 5432)"; echo ","
+    write_setting PGDATABASE "$(read_legacy PGDATABASE haushaltsplan)"; echo ","
+    write_setting PGUSER "$(read_legacy PGUSER haushaltsplan)"; echo ","
+    write_setting PGSSLMODE "$(read_legacy PGSSLMODE disable)"; echo ","
+    write_setting PGPOOL_MAX "$(read_legacy PGPOOL_MAX 5)"; echo ","
+    write_setting DASHBOARD_USER "$(read_legacy DASHBOARD_USER admin)"; echo ","
+    write_setting GMAIL_ENABLED "$(read_legacy GMAIL_ENABLED false)"; echo ","
+    write_setting GMAIL_USER "$(read_legacy GMAIL_USER '')"; echo ","
+    write_setting GMAIL_INVOICE_LABEL "$(read_legacy GMAIL_INVOICE_LABEL Haushaltsplan/Rechnungen)"; echo ","
+    write_setting GMAIL_PROCESSED_LABEL "$(read_legacy GMAIL_PROCESSED_LABEL Haushaltsplan/Verarbeitet)"; echo ","
+    write_setting GMAIL_POLL_MINUTES "$(read_legacy GMAIL_POLL_MINUTES 5)"; echo ","
+    write_setting OLLAMA_ENABLED "$(read_legacy OLLAMA_ENABLED true)"; echo ","
+    write_setting OLLAMA_BASE_URL "$(read_legacy OLLAMA_BASE_URL http://192.168.0.83:11434)"; echo ","
+    write_setting OLLAMA_MODEL "$(read_legacy OLLAMA_MODEL gemma4:e4b)"; echo ","
+    write_setting ENABLE_BANKING_ENABLED "$(read_legacy ENABLE_BANKING_ENABLED false)"; echo ","
+    write_setting ENABLE_BANKING_REDIRECT_URL "$(read_legacy ENABLE_BANKING_REDIRECT_URL https://unraid.tail145be0.ts.net:8443/api/banking/callback)"; echo ","
+    write_setting ENABLE_BANKING_COUNTRY "$(read_legacy ENABLE_BANKING_COUNTRY DE)"; echo ","
+    write_setting ENABLE_BANKING_SYNC_MINUTES "$(read_legacy ENABLE_BANKING_SYNC_MINUTES 360)"; echo ","
+    write_setting ENABLE_BANKING_COOLDOWN_HOURS "$(read_legacy ENABLE_BANKING_COOLDOWN_HOURS 6)"; echo ","
+    write_setting ENABLE_BANKING_OVERLAP_DAYS "$(read_legacy ENABLE_BANKING_OVERLAP_DAYS 2)"; echo ","
+    write_setting ENABLE_BANKING_ACCOUNT_REFRESH_HOURS "$(read_legacy ENABLE_BANKING_ACCOUNT_REFRESH_HOURS 168)"; echo ","
+    write_setting ENABLE_BANKING_INITIAL_DATE "$(read_legacy ENABLE_BANKING_INITIAL_DATE 2000-01-01)"; echo
+    echo "}"
+  } > config/settings.json
+  chmod 640 config/settings.json 2>/dev/null || true
+  echo "Nicht geheime Einstellungen wurden nach config/settings.json migriert."
 fi
 
-PGHOST_VALUE="$(sed -n 's/^PGHOST=//p' .env | tail -n 1)"
-PGUSER_VALUE="$(sed -n 's/^PGUSER=//p' .env | tail -n 1)"
-mkdir -p secrets
-chmod 700 secrets 2>/dev/null || true
-migrate_env_secret() {
+migrate_legacy_secret() {
   key="$1"
   file="$2"
-  value="$(sed -n "s/^${key}=//p" .env | tail -n 1)"
+  value="$(read_legacy "$key" '')"
   if [ ! -s "secrets/$file" ] && [ -n "$value" ] && [ "$value" != "BITTE_AENDERN" ]; then
     (umask 077; printf '%s' "$value" > "secrets/$file")
     echo "$key wurde nach secrets/$file migriert."
   fi
   [ -e "secrets/$file" ] || (umask 077; : > "secrets/$file")
-  chmod 600 "secrets/$file" 2>/dev/null || true
 }
-migrate_env_secret PGPASSWORD pg_password
-migrate_env_secret DASHBOARD_PASSWORD dashboard_password
-migrate_env_secret GMAIL_APP_PASSWORD gmail_app_password
-migrate_env_secret ENABLE_BANKING_APPLICATION_ID enable_banking_application_id
+migrate_legacy_secret PGPASSWORD pg_password
+migrate_legacy_secret DASHBOARD_PASSWORD dashboard_password
+migrate_legacy_secret GMAIL_APP_PASSWORD gmail_app_password
+migrate_legacy_secret ENABLE_BANKING_APPLICATION_ID enable_banking_application_id
 
-# Nach erfolgreicher Migration bleiben Geheimnisse ausschließlich in secrets/.
-for key in PGPASSWORD DASHBOARD_PASSWORD GMAIL_APP_PASSWORD ENABLE_BANKING_APPLICATION_ID; do
-  sed -i "/^\${key}=/d" .env
-done
-
-if [ -z "$PGHOST_VALUE" ] || [ -z "$PGUSER_VALUE" ] || [ ! -s secrets/pg_password ]; then
-  echo "PostgreSQL ist noch nicht vollständig konfiguriert." >&2
-  echo "Bitte trage PGHOST und PGUSER in $SCRIPT_DIR/.env ein und lege das PostgreSQL-Passwort in $SCRIPT_DIR/secrets/pg_password ab." >&2
+if [ ! -s secrets/pg_password ]; then
+  echo "PostgreSQL-Passwort fehlt: $SCRIPT_DIR/secrets/pg_password" >&2
   exit 1
 fi
 
-mkdir -p data
-PUID="$(sed -n 's/^PUID=//p' .env | tail -n 1)"
-PGID="$(sed -n 's/^PGID=//p' .env | tail -n 1)"
-PUID="${PUID:-99}"
-PGID="${PGID:-100}"
-
 if command -v chown >/dev/null 2>&1; then
-  chown -R "$PUID:$PGID" data 2>/dev/null || true
-  chown root:"$PGID" secrets 2>/dev/null || true
-  chown root:"$PGID" secrets/* 2>/dev/null || true
+  chown -R 99:100 data 2>/dev/null || true
+  chown root:100 secrets secrets/* 2>/dev/null || true
 fi
 chmod 750 secrets 2>/dev/null || true
-chmod 640 secrets/* 2>/dev/null || true
-if [ -f data/enable-banking-private.pem ]; then
-  chmod 600 data/enable-banking-private.pem 2>/dev/null || true
-fi
+chmod 640 secrets/* config/settings.json 2>/dev/null || true
+[ ! -f data/enable-banking-private.pem ] || chmod 600 data/enable-banking-private.pem 2>/dev/null || true
 
 echo "Dashboard wird ohne alten Docker-Build-Cache aktualisiert …"
 $COMPOSE build --no-cache
 $COMPOSE up -d --force-recreate
 
-WEBUI_LABEL="$(docker inspect -f '{{ index .Config.Labels "net.unraid.docker.webui" }}' haushaltsplan-dashboard 2>/dev/null || true)"
-ICON_LABEL="$(docker inspect -f '{{ index .Config.Labels "net.unraid.docker.icon" }}' haushaltsplan-dashboard 2>/dev/null || true)"
-if [ "$WEBUI_LABEL" = "http://[IP]:[PORT:7777]/" ]; then
-  echo "Unraid-WebUI-Link ist im Container hinterlegt."
-else
-  echo "Warnung: Das Unraid-WebUI-Label konnte nicht bestätigt werden." >&2
-fi
-if [ "$ICON_LABEL" = "http://[IP]:[PORT:7777]/dashboard/unraid-icon.png" ]   && docker exec haushaltsplan-dashboard test -s /app/public/dashboard/unraid-icon.png 2>/dev/null; then
-  echo "Unraid-Containerlogo ist im Container hinterlegt."
-else
-  echo "Warnung: Das Unraid-Containerlogo konnte nicht bestätigt werden." >&2
+if [ -f .env ]; then
+  rm -f .env
+  echo ".env wurde nach erfolgreichem Start entfernt."
 fi
 
 echo ""
 echo "Haushaltsplan ist gestartet: http://192.168.0.83:7777"
 VERSION="$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -n 1)"
-echo "Version: ${VERSION:-unbekannt}"
-echo "PostgreSQL-Datenbank: $(sed -n 's/^PGDATABASE=//p' .env | tail -n 1) auf $PGHOST_VALUE"
-echo "Eine vorhandene SQLite-Datenbank wurde beim ersten Start kopiert und bleibt unter $SCRIPT_DIR/data/household.sqlite als Sicherung erhalten."
+echo "Version: $VERSION"
+echo "Konfiguration: $SCRIPT_DIR/config/settings.json"
+echo "Geheimnisse: $SCRIPT_DIR/secrets/"
+echo "Eine vorhandene SQLite-Datenbank bleibt unter $SCRIPT_DIR/data/household.sqlite als Sicherung erhalten."
