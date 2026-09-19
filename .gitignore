@@ -1,7 +1,7 @@
 # Lokale Konfiguration und Zugangsdaten
 .env
 .env.*
-!.env.example
+config/settings.json
 *.pem
 *.key
 *.crt
