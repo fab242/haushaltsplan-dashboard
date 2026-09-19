@@ -1708,7 +1708,13 @@
           <label class="field-label">Modell<input class="field-input" data-admin-field="ollamaModel" value="${escapeHtml(status.runtimeConfig.model)}" /></label>
           <label class="field-label checkbox-label"><input type="checkbox" data-admin-field="ollamaEnabled"${status.runtimeConfig.enabled ? " checked" : ""} /> Lokale KI aktivieren</label>
         </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-runtime">KI-Konfiguration speichern</button></div></div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Zugangsdaten ändern</h2><p class="panel-copy">Neue Werte ersetzen die jeweilige Secret-Datei. Der bisherige Wert wird nie angezeigt.</p></div></div><div class="panel-body"><div class="field-grid">
+          <label class="field-label">Neues Admin-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="dashboardPassword" placeholder="Leer lassen, um es nicht zu ändern" /></label>
+          <label class="field-label">Gmail-App-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="gmailAppPassword" placeholder="Nur bei Änderung eintragen" /></label>
+          <label class="field-label">Enable-Banking-Anwendungs-ID<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="enableBankingApplicationId" placeholder="Nur bei Änderung eintragen" /></label>
+        </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-secrets">Geänderte Zugangsdaten speichern</button></div><p class="panel-copy" style="margin-top:12px">Für die Übernahme ist anschließend ein Neustart erforderlich. GitHub-Tokens bleiben bewusst außerhalb des Containers.</p></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Secret-Status</h2><p class="panel-copy">Inhalt bleibt in Secret-Dateien und wird nicht angezeigt.</p></div></div><div class="panel-body admin-list">${status.secrets.map((entry) => row(entry.name, entry.configured ? "Gesetzt" : "Fehlt")).join("")}${row("GitHub-Token", status.github.note)}</div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Verwaltungsbereiche</h2><p class="panel-copy">Diese Unterseiten gehören zur Administration.</p></div></div><div class="panel-body"><div class="button-row"><button class="button button-soft" data-action="open-admin-section" data-section="master">Stammdaten</button><button class="button button-soft" data-action="open-admin-section" data-section="invoices">Rechnungen</button><button class="button button-soft" data-action="open-admin-section" data-section="banking">Bankkonten</button></div></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Docker-Konfiguration</h2><p class="panel-copy">Startwerte aus .env; Änderungen erfordern einen Neustart.</p></div></div><div class="panel-body admin-list">${status.config.map((entry) => row(entry.label, entry.value)).join("")}</div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Datenbank</h2><p class="panel-copy">Aktiver PostgreSQL-Speicher.</p></div></div><div class="panel-body admin-list">${row("Engine", status.database.engine)}${row("Datenbank", status.database.database)}${row("Benutzer", status.database.username)}${row("Letzte Speicherung", status.database.updatedAt ? bankingDate(status.database.updatedAt) : "–")}<div class="button-row" style="margin-top:14px"><button class="button button-soft" data-action="test-admin-service" data-service="database">PostgreSQL testen</button></div>${testResult("database")}</div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Verbindungstests</h2><p class="panel-copy">Prüft die erreichbaren Dienste ohne Daten zu verändern.</p></div></div><div class="panel-body"><div class="button-row"><button class="button button-soft" data-action="test-admin-service" data-service="ollama">Ollama testen</button><button class="button button-soft" data-action="test-admin-service" data-service="banking">Banking testen</button></div>${testResult("ollama")}${testResult("banking")}</div></article>
@@ -1726,10 +1732,7 @@
         <div class="nav-label">Dashboard</div>
         <nav class="nav-stack" aria-label="Hauptnavigation">
           <button class="nav-button ${ui.view === "overview" ? "is-active" : ""}" data-view="overview"><span class="nav-icon">●</span>Übersicht</button>
-          <button class="nav-button ${ui.view === "master" ? "is-active" : ""}" data-view="master"><span class="nav-icon">◆</span>Stammdaten</button>
-          <button class="nav-button ${ui.view === "invoices" ? "is-active" : ""}" data-view="invoices"><span class="nav-icon">✉</span>Rechnungen${ui.invoiceInbox?.length ? `<span class="nav-badge">${ui.invoiceInbox.length}</span>` : ""}</button>
-          <button class="nav-button ${ui.view === "banking" ? "is-active" : ""}" data-view="banking"><span class="nav-icon">€</span>Bankkonten</button>
-          <button class="nav-button ${ui.view === "admin" ? "is-active" : ""}" data-view="admin"><span class="nav-icon">⚙</span>Administration</button>
+          <button class="nav-button ${["admin", "master", "invoices", "banking"].includes(ui.view) ? "is-active" : ""}" data-view="admin"><span class="nav-icon">⚙</span>Administration</button>
         </nav>
         <div class="nav-label">Planjahr</div>
         <div class="year-switcher" aria-label="Planjahr auswählen">
@@ -2103,7 +2106,23 @@
       return;
     }
     const action = button.dataset.action;
-    if (action === "test-admin-service") {
+    if (action === "open-admin-section") {
+      ui.view = button.dataset.section;
+      clearSelections();
+      renderShell();
+      if (ui.view === "invoices") await loadInvoiceInbox();
+      if (ui.view === "banking") await loadBanking({ providers: true });
+      renderShell();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (action === "save-admin-secrets") {
+      const payload = {};
+      root.querySelectorAll("[data-admin-secret]").forEach((field) => { if (field.value) payload[field.dataset.adminSecret] = field.value; });
+      if (!Object.keys(payload).length) { showToast("Bitte mindestens einen neuen Wert eingeben."); return; }
+      const response = await fetch("/api/admin/secrets", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+      const result = await response.json();
+      if (!response.ok) showToast(result.error || "Zugangsdaten konnten nicht gespeichert werden.");
+      else { root.querySelectorAll("[data-admin-secret]").forEach((field) => { field.value = ""; }); await loadAdminStatus(); renderShell(); showToast("Zugangsdaten gespeichert. Bitte Dashboard jetzt neu starten."); }
+    } else if (action === "test-admin-service") {
       const service = button.dataset.service;
       button.disabled = true;
       try {
