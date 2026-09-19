@@ -122,28 +122,55 @@ function addSecurityHeaders(response) {
   response.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
 }
 
-function authorized(request) {
-  if (!AUTH_ENABLED) return false;
+const ADMIN_SESSIONS = new Map();
+const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+
+function parseCookies(request) {
+  return Object.fromEntries(String(request.headers.cookie || "").split(";").map((part) => {
+    const separator = part.indexOf("=");
+    return separator < 0 ? [] : [part.slice(0, separator).trim(), decodeURIComponent(part.slice(separator + 1).trim())];
+  }).filter((entry) => entry.length === 2));
+}
+function basicAuthorized(request) {
   const header = request.headers.authorization || "";
   if (!header.startsWith("Basic ")) return false;
   try {
     const decoded = Buffer.from(header.slice(6), "base64").toString("utf8");
     const separator = decoded.indexOf(":");
-    return separator >= 0
-      && decoded.slice(0, separator) === AUTH_USER
-      && decoded.slice(separator + 1) === AUTH_PASSWORD;
-  } catch {
+    return separator >= 0 && decoded.slice(0, separator) === AUTH_USER && decoded.slice(separator + 1) === AUTH_PASSWORD;
+  } catch { return false; }
+}
+function authorized(request) {
+  if (!AUTH_ENABLED) return false;
+  if (basicAuthorized(request)) return true;
+  const token = parseCookies(request).haushaltsplan_admin;
+  const expiresAt = token ? ADMIN_SESSIONS.get(token) : 0;
+  if (!expiresAt || expiresAt <= Date.now()) {
+    if (token) ADMIN_SESSIONS.delete(token);
     return false;
   }
+  return true;
 }
-
-function requireAuthorization(response) {
-  response.writeHead(401, {
-    "WWW-Authenticate": 'Basic realm="Haushaltsplan", charset="UTF-8"',
-    "Content-Type": "text/plain; charset=utf-8",
-    "Cache-Control": "no-store",
-  });
-  response.end("Anmeldung erforderlich");
+function createAdminSession() {
+  const token = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
+  ADMIN_SESSIONS.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
+  return token;
+}
+async function readRequestForm(request) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 4096) throw new Error("Anmeldung ist zu groß.");
+    chunks.push(chunk);
+  }
+  return Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString("utf8")));
+}
+function sendAdminLoginPage(response, failed) {
+  const message = failed ? '<p class="error">Benutzername oder Passwort ist nicht korrekt.</p>' : "";
+  const body = '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Administration anmelden</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#09181f;color:#edf7fa;font:16px system-ui,sans-serif}.card{width:min(390px,calc(100% - 40px));padding:30px;border:1px solid #3e6573;border-radius:20px;background:#142a34;box-shadow:0 16px 40px #0008}h1{margin:0 0 8px}p{color:#b6cbd2}label{display:grid;gap:7px;margin-top:16px}input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #4e7887;border-radius:10px;background:#0c2029;color:#fff;font:inherit}button{width:100%;margin-top:24px;padding:12px;border:0;border-radius:10px;background:#68c9a3;color:#0b2621;font-weight:700;font:inherit;cursor:pointer}.error{padding:10px;border-radius:10px;background:#4a2630;color:#ffd8df}</style><main class="card"><h1>Administration</h1><p>Bitte mit dem Dashboard-Benutzer anmelden.</p>'+message+'<form method="post" action="/api/admin/login"><label>Benutzername<input name="username" autocomplete="username" required autofocus></label><label>Passwort<input type="password" name="password" autocomplete="current-password" required></label><button type="submit">Anmelden</button></form></main></html>';
+  response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Length": Buffer.byteLength(body), "Cache-Control": "no-store" });
+  response.end(body);
 }
 
 async function readRequestJson(request) {
@@ -355,14 +382,27 @@ async function handleRequest(request, response) {
     if (!AUTH_ENABLED) {
       response.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
       response.end("Administration ist nicht aktiviert.");
-      return;
+    } else if (authorized(request)) {
+      response.writeHead(303, { Location: "/dashboard/?admin=1" });
+      response.end();
+    } else {
+      sendAdminLoginPage(response, url.searchParams.get("error") === "1");
     }
-    if (!authorized(request)) {
-      requireAuthorization(response);
-      return;
+    return;
+  }
+  if (pathname === "/api/admin/login" && request.method === "POST") {
+    if (!AUTH_ENABLED) { sendJson(response, 403, { error: "Administration ist nicht aktiviert." }); return; }
+    try {
+      const form = await readRequestForm(request);
+      if (form.username !== AUTH_USER || form.password !== AUTH_PASSWORD) {
+        response.writeHead(303, { Location: "/api/admin/login?error=1" }); response.end(); return;
+      }
+      const token = createAdminSession();
+      response.writeHead(303, { Location: "/dashboard/?admin=1", "Set-Cookie": "haushaltsplan_admin=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800" });
+      response.end();
+    } catch {
+      response.writeHead(303, { Location: "/api/admin/login?error=1" }); response.end();
     }
-    response.writeHead(303, { Location: "/dashboard/?admin=1" });
-    response.end();
     return;
   }
 
@@ -375,7 +415,7 @@ async function handleRequest(request, response) {
     sendJson(response, 403, { error: "Die Administration ist erst nach Aktivierung von DASHBOARD_USER und DASHBOARD_PASSWORD verfügbar." }); return;
   }
   if (pathname.startsWith("/api/admin/") && !authorized(request)) {
-    requireAuthorization(response);
+    sendJson(response, 401, { error: "Bitte zuerst über die Administrationsseite anmelden." });
     return;
   }
   if (pathname === "/api/admin/status" && request.method === "GET") {
