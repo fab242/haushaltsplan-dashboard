@@ -108,9 +108,16 @@ echo "Dashboard wird ohne alten Docker-Build-Cache aktualisiert …"
 $COMPOSE build --no-cache
 $COMPOSE up -d --force-recreate
 
+sleep 3
+if ! docker inspect -f '{{.State.Running}}' haushaltsplan-dashboard 2>/dev/null | grep -qx true; then
+  echo "Der neue Container läuft nicht. .env bleibt unverändert erhalten." >&2
+  docker logs --tail 120 haushaltsplan-dashboard 2>&1 || true
+  exit 1
+fi
+
 if [ -f .env ]; then
   rm -f .env
-  echo ".env wurde nach erfolgreichem Start entfernt."
+  echo ".env wurde nach erfolgreichem Containerstart entfernt."
 fi
 
 echo ""
