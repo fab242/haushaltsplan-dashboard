@@ -222,6 +222,13 @@ function cleanOllamaAnalysisPayload(payload) {
     plan: analysisNumber(entry?.plan),
     actual: analysisNumber(entry?.actual),
   })) : [];
+  const loans = Array.isArray(payload?.loans) ? payload.loans.slice(0, 20).map((entry) => ({
+    name: String(entry?.name || "Kredit").slice(0, 80),
+    plan: analysisNumber(entry?.plan),
+    actual: analysisNumber(entry?.actual),
+    paid: entry?.paid === true,
+    paymentDate: /^20\d{2}-\d{2}-\d{2}$/.test(String(entry?.paymentDate || "")) ? String(entry.paymentDate) : "",
+  })) : [];
   return {
     period,
     totals: {
@@ -232,6 +239,7 @@ function cleanOllamaAnalysisPayload(payload) {
     },
     forecast: { income: analysisNumber(forecast.income), expenses: analysisNumber(forecast.expenses), balance: analysisNumber(forecast.balance) },
     categories,
+    loans,
   };
 }
 
@@ -540,6 +548,8 @@ async function handleRequest(request, response) {
         "1. Kurzfazit, 2. Auffälligkeiten, 3. Kategorien, 4. Nächste Schritte.",
         "Verwende normales Markdown ohne vorangestellte Backslashes.",
         "Nenne nur Beobachtungen und unverbindliche Vorschläge. Erfinde keine Daten.",
+        "Behandle Kreditraten mit paid=true als bestätigt eingezogen und erledigt. Führe sie weder als fehlend noch als Unklarheit auf.",
+        "Dokumentiere bei Krediten ausschließlich echte Unklarheiten, also Einträge mit paid=false oder widersprüchlichen Istwerten.",
         "Du darfst keine Buchungen ändern, keine Überweisungen empfehlen und keine Entscheidungen treffen.",
         "Die folgenden Daten enthalten nur aggregierte Monatswerte und Kategorien:",
         JSON.stringify(payload),
