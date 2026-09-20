@@ -1412,7 +1412,7 @@
         : ui.ollamaAnalysisEditing
           ? `<textarea class="ai-analysis-editor" data-ai-analysis-editor aria-label="KI-Analyse bearbeiten">${escapeHtml(text)}</textarea>`
           : `<div class="ai-analysis-result">${renderAiMarkdown(text)}</div>`;
-      return `<section class="panel local-ai-analysis" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">Lokale KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(analysis.model || "Ollama")} aus geprüften Monatswerten. Bestätigte Zahlungen gelten als erledigt; nur Unklarheiten werden hervorgehoben.</p></div>${actions}</div><div class="panel-body">${content}</div></section>`;
+      return `<section class="panel local-ai-analysis" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(analysis.model || "KI")} aus geprüften Monatswerten. Bestätigte Zahlungen gelten als erledigt; nur Unklarheiten werden hervorgehoben.</p></div>${actions}</div><div class="panel-body">${content}</div></section>`;
     })()}
     ${unassignedN26Panel(ui.unassignedN26Transactions)}
     <section class="month-grid-layout">${tileMarkup}</section>`;
@@ -1795,24 +1795,42 @@
       const amount = Number.isFinite(Number(entry.amount)) ? ` · ${money(entry.amount)}` : "";
       return `<div class="ai-change-row"><div><strong>${escapeHtml(entry.title || "Automatische Änderung")}</strong><span>${escapeHtml(entry.month || "Ohne Monat")}${escapeHtml(amount)}${escapeHtml(confidence)}</span></div><p>${escapeHtml(entry.detail || "")}</p><time>${escapeHtml(entry.recordedAt ? bankingDate(entry.recordedAt) : "–")}</time></div>`;
     }).join("") : '<p class="panel-copy">Noch keine automatischen Änderungen protokolliert.</p>';
+    const settingInput = (entry) => {
+      if (entry.type === "boolean") return `<label class="field-label checkbox-label"><input type="checkbox" data-admin-setting="${escapeHtml(entry.key)}"${String(entry.value) === "true" ? " checked" : ""} /> ${escapeHtml(entry.label)}</label>`;
+      if (entry.type === "select") return `<label class="field-label">${escapeHtml(entry.label)}<select class="field-input" data-admin-setting="${escapeHtml(entry.key)}">${entry.options.map((option) => `<option value="${escapeHtml(option)}"${option === entry.value ? " selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select></label>`;
+      const inputType = entry.type === "number" ? "number" : entry.type === "date" ? "date" : entry.type === "url" ? "url" : "text";
+      return `<label class="field-label">${escapeHtml(entry.label)}<input class="field-input" type="${inputType}" data-admin-setting="${escapeHtml(entry.key)}" value="${escapeHtml(entry.value)}" /></label>`;
+    };
+    const settingsByGroup = (status.settings || []).reduce((groups, entry) => {
+      const group = entry.group || "Weitere";
+      (groups[group] ||= []).push(entry);
+      return groups;
+    }, {});
+    const settingsPanels = Object.entries(settingsByGroup).map(([group, entries]) => `<section class="admin-setting-group"><h3>${escapeHtml(group)}</h3><div class="field-grid">${entries.map(settingInput).join("")}</div></section>`).join("");
+    const ai = status.runtimeConfig;
     return `${pageHeader("Systemverwaltung", "Administration", "Sensible Werte werden nur als Status angezeigt und nie im Browser übertragen.", "")}
       <section class="admin-grid">
-        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Lokale KI</h2><p class="panel-copy">Diese nicht geheimen Werte liegen in PostgreSQL und gelten sofort.</p></div></div><div class="panel-body"><div class="field-grid">
-          <label class="field-label">Ollama-Adresse<input class="field-input" data-admin-field="ollamaBaseUrl" value="${escapeHtml(status.runtimeConfig.baseUrl)}" /></label>
-          <label class="field-label">Modell<input class="field-input" data-admin-field="ollamaModel" value="${escapeHtml(status.runtimeConfig.model)}" /></label>
-          <label class="field-label checkbox-label"><input type="checkbox" data-admin-field="ollamaEnabled"${status.runtimeConfig.enabled ? " checked" : ""} /> Lokale KI aktivieren</label>
+        <article class="panel admin-wide"><div class="panel-header"><div><h2 class="panel-title">KI-Anbieter</h2><p class="panel-copy">ChatGPT und Ollama können gemeinsam betrieben werden. „Automatisch“ nutzt ChatGPT zuerst und fällt bei Bedarf auf Ollama zurück.</p></div></div><div class="panel-body"><div class="field-grid">
+          <label class="field-label">Bevorzugter Anbieter<select class="field-input" data-admin-field="aiProvider"><option value="auto"${ai.provider === "auto" ? " selected" : ""}>Automatisch</option><option value="openai"${ai.provider === "openai" ? " selected" : ""}>ChatGPT</option><option value="ollama"${ai.provider === "ollama" ? " selected" : ""}>Ollama lokal</option></select></label>
+          <label class="field-label">OpenAI-Modell<input class="field-input" data-admin-field="openaiModel" value="${escapeHtml(ai.openai.model)}" /></label>
+          <label class="field-label checkbox-label"><input type="checkbox" data-admin-field="openaiEnabled"${ai.openai.enabled ? " checked" : ""} /> ChatGPT aktivieren</label>
+          <label class="field-label">Ollama-Adresse<input class="field-input" data-admin-field="ollamaBaseUrl" value="${escapeHtml(ai.ollama.baseUrl)}" /></label>
+          <label class="field-label">Ollama-Modell<input class="field-input" data-admin-field="ollamaModel" value="${escapeHtml(ai.ollama.model)}" /></label>
+          <label class="field-label checkbox-label"><input type="checkbox" data-admin-field="ollamaEnabled"${ai.ollama.enabled ? " checked" : ""} /> Ollama aktivieren</label>
         </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-runtime">KI-Konfiguration speichern</button></div></div></article>
-        <article class="panel admin-wide"><div class="panel-header"><div><h2 class="panel-title">KI-Automatik – Änderungen je Monat</h2><p class="panel-copy">${escapeHtml(automationStatus)} · Automatische Wiederholung alle 15 Minuten.</p></div><button class="button button-soft" data-action="run-admin-automation">Jetzt prüfen</button></div><div class="panel-body ai-change-list">${automationRows}</div></article>
+        <article class="panel admin-wide"><div class="panel-header"><div><h2 class="panel-title">KI-Automatik – Änderungen je Monat</h2><p class="panel-copy">${escapeHtml(automationStatus)} · Automatische Wiederholung alle ${escapeHtml(status.automationIntervalMinutes || 15)} Minuten.</p></div><button class="button button-soft" data-action="run-admin-automation">Jetzt prüfen</button></div><div class="panel-body ai-change-list">${automationRows}</div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Zugangsdaten ändern</h2><p class="panel-copy">Neue Werte ersetzen die jeweilige Secret-Datei. Der bisherige Wert wird nie angezeigt.</p></div></div><div class="panel-body"><div class="field-grid">
           <label class="field-label">Neues Admin-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="dashboardPassword" placeholder="Leer lassen, um es nicht zu ändern" /></label>
+          <label class="field-label">OpenAI-API-Schlüssel<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="openaiApiKey" placeholder="sk-… · wird niemals angezeigt" /></label>
+          <label class="field-label">PostgreSQL-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="pgPassword" placeholder="Nur bei Änderung eintragen" /></label>
           <label class="field-label">Gmail-App-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="gmailAppPassword" placeholder="Nur bei Änderung eintragen" /></label>
           <label class="field-label">Enable-Banking-Anwendungs-ID<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="enableBankingApplicationId" placeholder="Nur bei Änderung eintragen" /></label>
-        </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-secrets">Geänderte Zugangsdaten speichern</button></div><p class="panel-copy" style="margin-top:12px">Für die Übernahme ist anschließend ein Neustart erforderlich. GitHub-Tokens bleiben bewusst außerhalb des Containers.</p></div></article>
+        </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-secrets">Geänderte Zugangsdaten speichern</button></div><p class="panel-copy" style="margin-top:12px">OpenAI-Schlüssel und Admin-Passwort gelten sofort. Änderungen an Datenbank, Gmail oder Banking werden nach einem Neustart aktiv. GitHub-Tokens bleiben bewusst außerhalb des Containers.</p></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Secret-Status</h2><p class="panel-copy">Inhalt bleibt in Secret-Dateien und wird nicht angezeigt.</p></div></div><div class="panel-body admin-list">${status.secrets.map((entry) => row(entry.name, entry.configured ? "Gesetzt" : "Fehlt")).join("")}${row("GitHub-Token", status.github.note)}</div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Verwaltungsbereiche</h2><p class="panel-copy">Diese Unterseiten gehören zur Administration.</p></div></div><div class="panel-body"><div class="button-row"><button class="button button-soft" data-action="open-admin-section" data-section="master">Stammdaten</button><button class="button button-soft" data-action="open-admin-section" data-section="invoices">Rechnungen</button><button class="button button-soft" data-action="open-admin-section" data-section="banking">Bankkonten</button></div></div></article>
-        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Docker-Konfiguration</h2><p class="panel-copy">Startwerte aus .env; Änderungen erfordern einen Neustart.</p></div></div><div class="panel-body admin-list">${status.config.map((entry) => row(entry.label, entry.value)).join("")}</div></article>
+        <article class="panel admin-wide"><div class="panel-header"><div><h2 class="panel-title">Alle Systemeinstellungen</h2><p class="panel-copy">Werte werden in config/settings.json gespeichert. System-, Datenbank-, Gmail- und Banking-Änderungen erfordern anschließend einen Container-Neustart.</p></div></div><div class="panel-body">${settingsPanels}<div class="button-row" style="margin-top:16px"><button class="button button-primary" data-action="save-admin-settings">Alle Einstellungen speichern</button></div></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Datenbank</h2><p class="panel-copy">Aktiver PostgreSQL-Speicher.</p></div></div><div class="panel-body admin-list">${row("Engine", status.database.engine)}${row("Datenbank", status.database.database)}${row("Benutzer", status.database.username)}${row("Letzte Speicherung", status.database.updatedAt ? bankingDate(status.database.updatedAt) : "–")}<div class="button-row" style="margin-top:14px"><button class="button button-soft" data-action="test-admin-service" data-service="database">PostgreSQL testen</button></div>${testResult("database")}</div></article>
-        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Verbindungstests</h2><p class="panel-copy">Prüft die erreichbaren Dienste ohne Daten zu verändern.</p></div></div><div class="panel-body"><div class="button-row"><button class="button button-soft" data-action="test-admin-service" data-service="ollama">Ollama testen</button><button class="button button-soft" data-action="test-admin-service" data-service="banking">Banking testen</button></div>${testResult("ollama")}${testResult("banking")}</div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Verbindungstests</h2><p class="panel-copy">Prüft die erreichbaren Dienste ohne Daten zu verändern.</p></div></div><div class="panel-body"><div class="button-row"><button class="button button-soft" data-action="test-admin-service" data-service="openai">ChatGPT testen</button><button class="button button-soft" data-action="test-admin-service" data-service="ollama">Ollama testen</button><button class="button button-soft" data-action="test-admin-service" data-service="gmail">Gmail testen</button><button class="button button-soft" data-action="test-admin-service" data-service="banking">Banking testen</button></div>${testResult("openai")}${testResult("ollama")}${testResult("gmail")}${testResult("banking")}</div></article>
       </section>`;
   }
 
@@ -2216,7 +2234,14 @@
       const response = await fetch("/api/admin/secrets", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const result = await response.json();
       if (!response.ok) showToast(result.error || "Zugangsdaten konnten nicht gespeichert werden.");
-      else { root.querySelectorAll("[data-admin-secret]").forEach((field) => { field.value = ""; }); await loadAdminStatus(); renderShell(); showToast("Zugangsdaten gespeichert. Bitte Dashboard jetzt neu starten."); }
+      else { root.querySelectorAll("[data-admin-secret]").forEach((field) => { field.value = ""; }); await loadAdminStatus(); renderShell(); showToast(result.restartRequired ? "Zugangsdaten gespeichert. Bitte Container neu starten." : "Zugangsdaten gespeichert und sofort aktiviert."); }
+    } else if (action === "save-admin-settings") {
+      const payload = {};
+      root.querySelectorAll("[data-admin-setting]").forEach((field) => { payload[field.dataset.adminSetting] = field.type === "checkbox" ? field.checked : field.value; });
+      const response = await fetch("/api/admin/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+      const result = await response.json();
+      if (!response.ok) showToast(result.error || "Einstellungen konnten nicht gespeichert werden.");
+      else { await loadAdminStatus(); renderShell(); showToast("Einstellungen gespeichert. Bitte Container neu starten."); }
     } else if (action === "run-admin-automation") {
       try {
         showToast("KI-Automatik wird ausgeführt …");
@@ -2243,9 +2268,16 @@
       renderShell();
     } else if (action === "save-admin-runtime") {
       const baseUrl = root.querySelector('[data-admin-field="ollamaBaseUrl"]')?.value.trim() || "";
-      const model = root.querySelector('[data-admin-field="ollamaModel"]')?.value.trim() || "";
-      const enabled = Boolean(root.querySelector('[data-admin-field="ollamaEnabled"]')?.checked);
-      const response = await fetch("/api/admin/runtime-config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ollamaBaseUrl: baseUrl, ollamaModel: model, ollamaEnabled: enabled }) });
+      const payload = {
+        aiProvider: root.querySelector('[data-admin-field="aiProvider"]')?.value || "auto",
+        openaiBaseUrl: "https://api.openai.com/v1",
+        openaiModel: root.querySelector('[data-admin-field="openaiModel"]')?.value.trim() || "",
+        openaiEnabled: Boolean(root.querySelector('[data-admin-field="openaiEnabled"]')?.checked),
+        ollamaBaseUrl: baseUrl,
+        ollamaModel: root.querySelector('[data-admin-field="ollamaModel"]')?.value.trim() || "",
+        ollamaEnabled: Boolean(root.querySelector('[data-admin-field="ollamaEnabled"]')?.checked),
+      };
+      const response = await fetch("/api/admin/runtime-config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const result = await response.json();
       if (!response.ok) showToast(result.error || "KI-Konfiguration konnte nicht gespeichert werden.");
       else { await loadAdminStatus(); renderShell(); showToast("KI-Konfiguration gespeichert."); }
@@ -2254,25 +2286,25 @@
     } else if (action === "analyze-month-ai") {
       const period = monthKey(ui.month);
       ui.ollamaAnalysisEditing = false;
-      ui.ollamaAnalysis = { period, loading: true, analysis: "", model: "gemma4:e4b" };
+      ui.ollamaAnalysis = { period, loading: true, analysis: "", model: "KI" };
       renderShell();
-      showToast("Lokale KI startet die Analyse …");
+      showToast("KI startet die Analyse …");
       try {
-        const response = await fetch("/api/ollama/analyze", {
+        const response = await fetch("/api/ai/analyze", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(ollamaAnalysisPayload(ui.month)),
         });
         if (!response.ok) {
           const result = await response.json().catch(() => ({}));
-          throw new Error(result.error || "Lokale KI-Analyse fehlgeschlagen.");
+          throw new Error(result.error || "KI-Analyse fehlgeschlagen.");
         }
         const reader = response.body?.getReader();
-        if (!reader) throw new Error("Die lokale KI hat keine Antwort übertragen.");
+        if (!reader) throw new Error("Die KI hat keine Antwort übertragen.");
         const decoder = new TextDecoder();
         let pending = "";
         let analysis = "";
-        let model = "gemma4:e4b";
+        let model = "KI";
         let lastRender = 0;
         while (true) {
           const { value, done } = await reader.read();
@@ -2296,9 +2328,9 @@
         ui.ollamaAnalysis = { period, loading: false, analysis, model };
         data.aiAnalyses[period] = { period, analysis, model, updatedAt: new Date().toISOString() };
         queueSave();
-        showToast("Lokale KI-Analyse ist fertig.");
+        showToast("KI-Analyse ist fertig.");
       } catch (error) {
-        ui.ollamaAnalysis = { period, loading: false, error: error.message || "Lokale KI-Analyse fehlgeschlagen.", model: "Ollama" };
+        ui.ollamaAnalysis = { period, loading: false, error: error.message || "KI-Analyse fehlgeschlagen.", model: "KI" };
         showToast(ui.ollamaAnalysis.error);
       }
       renderShell();

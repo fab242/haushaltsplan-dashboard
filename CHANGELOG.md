@@ -5,6 +5,43 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.96] - 2026-09-20
+
+### Hinzugefügt
+
+- ChatGPT/OpenAI steht neben Ollama als zweiter KI-Anbieter für Monatsanalysen und die automatische Zuordnung von Ausgaben, Fixkosten und Kreditraten bereit.
+- Im Modus „Automatisch“ wird ChatGPT bevorzugt und bei Nichterreichbarkeit auf Ollama zurückgefallen.
+- Der OpenAI-API-Schlüssel kann maskiert im Adminpanel hinterlegt und die Verbindung dort gezielt getestet werden.
+- Sämtliche nicht geheimen System-, PostgreSQL-, Gmail-, Banking- und Automatik-Einstellungen sind im Adminpanel editierbar.
+
+### Sicherheit
+
+- Der OpenAI-API-Schlüssel liegt ausschließlich in einer separaten Secret-Datei und wird weder an den Browser noch in Backups übertragen.
+- ChatGPT-Anfragen verwenden ausschließlich die offizielle HTTPS-API und deaktivieren die serverseitige Speicherung der Antworten.
+
+## [1.3.95] - 2026-09-20
+
+### Behoben
+
+- „Weitere Ausgaben“ zeigt Plan- und Ist-Gesamtsumme wieder in den korrekten Tabellenspalten.
+- Bereits importierte Fixkosten und Kreditraten werden unabhängig von einem neuen Bankabruf regelmäßig aus „Weitere Ausgaben“ verschoben.
+- Die KI-Kategorisierung wird nach dem Start sowie alle 15 Minuten erneut versucht und wartet nicht mehr bis zum nächsten Banking-Intervall.
+- Der Adminbereich zeigt Laufstatus und Fehler der KI-Automatik; eine sofortige Prüfung kann dort manuell gestartet werden.
+
+## [1.3.94] - 2026-09-20
+
+### Geändert
+
+- Die KI-Automatik läuft nach dem Containerstart und bei jedem Enable-Banking-Abgleich vollständig im Hintergrund und verarbeitet offene Buchungen stapelweise.
+- Eindeutig erkannte Fixkosten und Kreditraten werden aus „Weitere Ausgaben“ verschoben und mit tatsächlichem Betrag sowie Buchungsdatum als bezahlt markiert.
+- Übrige Ausgaben werden ausschließlich Kategorien aus den Stammdaten zugeordnet.
+- Der Adminbereich enthält eine monatsbezogene Kachel mit allen automatischen Änderungen, Zeitstempel, Betrag, Quelle und Konfidenz.
+- Die N26-Monatsendprognose verwendet nur KI-bereinigte sonstige Ausgaben; Fixkosten, Kreditraten und noch ungeklärte Buchungen erhöhen den historischen Durchschnitt nicht mehr doppelt.
+
+### Sicherheit
+
+- Fixkosten und Kredite werden nur bei eindeutiger Stammdaten-ID und mindestens 80 Prozent Konfidenz automatisch geschlossen. Ähnliche Beträge allein reichen nicht aus.
+
 ## [1.3.93] - 2026-09-20
 
 ### Sicherheit

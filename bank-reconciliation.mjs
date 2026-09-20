@@ -715,6 +715,7 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
     for (const expense of month.manualExpenses) {
       const transactionId = String(expense.bankingTransactionId || "");
       const assignment = normalized.get(transactionId);
+      const aiSource = ["openai", "ollama"].includes(String(assignment?.provider || "")) ? String(assignment.provider) : "ollama";
       const pendingClassification = expense.categorySource === "pending-ai"
         || (!expense.categorySource && String(expense.category || "Sonstiges") === "Sonstiges");
       if (!assignment || !/^n26$/i.test(String(expense.bankingProvider || ""))
@@ -743,7 +744,7 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
             bankingAccount: String(expense.bankingAccount || fixedCost.account || ""),
             bankingCounterparty: String(expense.bankingCounterparty || expense.name || ""),
             bankingMatchedAt: classifiedAt,
-            bankingMatchSource: "ollama",
+            bankingMatchSource: aiSource,
             bankingMatchConfidence: Math.max(0, Math.min(1, Number(assignment.confidence) || 0)),
           };
           claimedFixedCosts.add(claimKey);
@@ -752,7 +753,7 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
             month: monthKey, action: "fixed-cost-paid", title: `${fixedCost.name || "Fixkosten"} als bezahlt markiert`,
             detail: `Aus „Weitere Ausgaben“ übernommen; tatsächlicher Betrag und Buchungsdatum wurden gespeichert.`,
             amount: Math.abs(Number(expense.actual ?? expense.amount) || 0), transactionId,
-            source: "ollama", confidence: Number(assignment.confidence),
+            source: aiSource, confidence: Number(assignment.confidence),
           });
           continue;
         }
@@ -777,7 +778,7 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
             bankingAccount: String(expense.bankingAccount || loan.account || ""),
             bankingCounterparty: String(expense.bankingCounterparty || expense.name || ""),
             bankingMatchedAt: classifiedAt,
-            bankingMatchSource: "ollama",
+            bankingMatchSource: aiSource,
             bankingMatchConfidence: Math.max(0, Math.min(1, Number(assignment.confidence) || 0)),
           };
           claimedFixedCosts.add(claimKey);
@@ -786,7 +787,7 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
             month: monthKey, action: "loan-paid", title: `${loan.name || "Kreditrate"} als bezahlt markiert`,
             detail: "Aus „Weitere Ausgaben“ übernommen; tatsächlicher Betrag und Buchungsdatum wurden gespeichert.",
             amount: Math.abs(Number(expense.actual ?? expense.amount) || 0), transactionId,
-            source: "ollama", confidence: Number(assignment.confidence),
+            source: aiSource, confidence: Number(assignment.confidence),
           });
           continue;
         }
@@ -796,7 +797,7 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
       if (String(assignment.kind || "") === "category" && Number(assignment.confidence) >= 0.6
         && categories.has(category) && category !== "Sonstiges") {
         expense.category = category;
-        expense.categorySource = "ollama";
+        expense.categorySource = aiSource;
         expense.categoryConfidence = Math.max(0, Math.min(1, Number(assignment.confidence) || 0));
         expense.categoryUpdatedAt = classifiedAt;
         categorized += 1;
@@ -804,7 +805,7 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
           month: monthKey, action: "expense-categorized", title: `${expense.name || "Ausgabe"} kategorisiert`,
           detail: `Kategorie „${category}“ aus den Stammdaten zugeordnet.`,
           amount: Math.abs(Number(expense.actual ?? expense.amount) || 0), transactionId,
-          source: "ollama", confidence: Number(assignment.confidence),
+          source: aiSource, confidence: Number(assignment.confidence),
         });
       }
       kept.push(expense);

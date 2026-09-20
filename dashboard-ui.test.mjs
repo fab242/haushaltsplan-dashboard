@@ -186,6 +186,26 @@ test("Weitere Ausgaben zeigen Plan- und Ist-Gesamtsumme und KI-Automatik ist ern
   assert.match(app, /data-label="Ist">\$\{money\(summary\.otherActual\)\}/);
   assert.match(app, /data-action="run-admin-automation"/);
   assert.match(app, /\/api\/admin\/automation\/run/);
-  assert.match(server, /15 \* 60_000/);
+  assert.match(server, /AI_AUTOMATION_MINUTES \* 60_000/);
   assert.match(server, /runBackgroundAutomation\("startup"\)/);
+});
+
+test("ChatGPT ist zweite KI und sämtliche Konfiguration ist im Adminpanel änderbar", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  const compose = readFileSync(new URL("./docker-compose.yml", import.meta.url), "utf8");
+  const installer = readFileSync(new URL("./install-unraid.sh", import.meta.url), "utf8");
+  assert.match(server, /OPENAI_API_KEY/);
+  assert.match(server, /https:\/\/api\.openai\.com\/v1/);
+  assert.match(server, /selectedAiProviders/);
+  assert.match(server, /completeWithAi/);
+  assert.match(server, /\/api\/admin\/settings/);
+  assert.match(server, /store: false/);
+  assert.match(app, /data-admin-secret="openaiApiKey"/);
+  assert.match(app, /data-admin-field="aiProvider"/);
+  assert.match(app, /data-action="save-admin-settings"/);
+  assert.match(app, /\/api\/ai\/analyze/);
+  assert.match(compose, /OPENAI_API_KEY_FILE/);
+  assert.match(compose, /\.\/config:\/app\/config\s*$/m);
+  assert.match(installer, /migrate_legacy_secret OPENAI_API_KEY openai_api_key/);
 });

@@ -714,13 +714,13 @@ test("unklare Fixkostenzuordnung bleibt offen und sonstige Ausgabe wird in eine 
   };
   const result = applyN26ExpenseClassifications(data, [
     { transactionId: "a", kind: "fixed_cost", fixedCostId: "support", confidence: 0.61 },
-    { transactionId: "b", kind: "category", category: "Einkauf", confidence: 0.88 },
+    { transactionId: "b", kind: "category", category: "Einkauf", confidence: 0.88, provider: "openai" },
   ]);
   assert.equal(result.fixedMatched, 0);
   assert.equal(result.categorized, 1);
   assert.equal(result.data.months["2026-09"].manualExpenses[0].categorySource, "pending-ai");
   assert.equal(result.data.months["2026-09"].manualExpenses[1].category, "Einkauf");
-  assert.equal(result.data.months["2026-09"].manualExpenses[1].categorySource, "ollama");
+  assert.equal(result.data.months["2026-09"].manualExpenses[1].categorySource, "openai");
 });
 
 test("KI verschiebt eine eindeutige Kreditrate aus Weitere Ausgaben und protokolliert die Änderung", () => {

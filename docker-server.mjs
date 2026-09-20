@@ -20,14 +20,18 @@ const CONFIG_ENV_KEYS = [
   "PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGSSLMODE", "PGPOOL_MAX",
   "DASHBOARD_USER",
   "GMAIL_ENABLED", "GMAIL_USER", "GMAIL_INVOICE_LABEL", "GMAIL_PROCESSED_LABEL", "GMAIL_POLL_MINUTES",
+  "AI_PROVIDER", "AI_AUTOMATION_MINUTES",
   "OLLAMA_ENABLED", "OLLAMA_BASE_URL", "OLLAMA_MODEL",
+  "OPENAI_ENABLED", "OPENAI_BASE_URL", "OPENAI_MODEL",
   "ENABLE_BANKING_ENABLED", "ENABLE_BANKING_REDIRECT_URL", "ENABLE_BANKING_COUNTRY",
   "ENABLE_BANKING_SYNC_MINUTES", "ENABLE_BANKING_COOLDOWN_HOURS", "ENABLE_BANKING_OVERLAP_DAYS",
   "ENABLE_BANKING_ACCOUNT_REFRESH_HOURS", "ENABLE_BANKING_INITIAL_DATE",
   "HOME_ASSISTANT_ORIGIN",
 ];
+let fileConfig = {};
 try {
   const config = JSON.parse(await readFile(CONFIG_FILE, "utf8"));
+  fileConfig = config && typeof config === "object" && !Array.isArray(config) ? config : {};
   for (const key of CONFIG_ENV_KEYS) {
     if (process.env[key] === undefined && config[key] !== undefined && config[key] !== null) {
       process.env[key] = String(config[key]);
@@ -42,8 +46,14 @@ const PORT = Number(process.env.PORT) || 7777;
 const HOST = process.env.HOST || "0.0.0.0";
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_RECEIPT_BYTES = 30 * 1024 * 1024;
-const SECRET_ENV_NAMES = ["PGPASSWORD", "DASHBOARD_PASSWORD", "GMAIL_APP_PASSWORD", "ENABLE_BANKING_APPLICATION_ID"];
-const ADMIN_EDITABLE_SECRETS = new Map([["dashboardPassword", "dashboard_password"], ["gmailAppPassword", "gmail_app_password"], ["enableBankingApplicationId", "enable_banking_application_id"]]);
+const SECRET_ENV_NAMES = ["PGPASSWORD", "DASHBOARD_PASSWORD", "GMAIL_APP_PASSWORD", "ENABLE_BANKING_APPLICATION_ID", "OPENAI_API_KEY"];
+const ADMIN_EDITABLE_SECRETS = new Map([
+  ["pgPassword", { filename: "pg_password", env: "PGPASSWORD" }],
+  ["dashboardPassword", { filename: "dashboard_password", env: "DASHBOARD_PASSWORD" }],
+  ["gmailAppPassword", { filename: "gmail_app_password", env: "GMAIL_APP_PASSWORD" }],
+  ["enableBankingApplicationId", { filename: "enable_banking_application_id", env: "ENABLE_BANKING_APPLICATION_ID" }],
+  ["openaiApiKey", { filename: "openai_api_key", env: "OPENAI_API_KEY" }],
+]);
 const SECRET_DIRECTORY = "/run/haushaltsplan-secrets";
 for (const name of SECRET_ENV_NAMES) {
   const secretFile = String(process.env[`${name}_FILE`] || "").trim();
@@ -52,12 +62,16 @@ for (const name of SECRET_ENV_NAMES) {
     catch { console.warn(`Secret-Datei für ${name} konnte nicht gelesen werden.`); }
   }
 }
-const AUTH_USER = process.env.DASHBOARD_USER || "";
-const AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
-const AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
+let AUTH_USER = process.env.DASHBOARD_USER || "";
+let AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
+let AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
 const OLLAMA_ENABLED = String(process.env.OLLAMA_ENABLED || "false").toLowerCase() === "true";
 const OLLAMA_BASE_URL = String(process.env.OLLAMA_BASE_URL || "http://host.docker.internal:11434").replace(/\/+$/, "");
 const OLLAMA_MODEL = String(process.env.OLLAMA_MODEL || "gemma4:e4b").trim();
+const OPENAI_ENABLED = String(process.env.OPENAI_ENABLED || "false").toLowerCase() === "true";
+const OPENAI_BASE_URL = String(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+const OPENAI_MODEL = String(process.env.OPENAI_MODEL || "gpt-5-mini").trim();
+const AI_AUTOMATION_MINUTES = Math.min(1440, Math.max(5, Number(process.env.AI_AUTOMATION_MINUTES || 15) || 15));
 const APP_VERSION = String(JSON.parse(await readFile(PACKAGE_FILE, "utf8")).version || "unbekannt");
 const HOME_ASSISTANT_ORIGIN = (() => {
   try { return new URL(String(process.env.HOME_ASSISTANT_ORIGIN || "")).origin; }
@@ -79,9 +93,20 @@ const database = await PostgresDashboardDatabase.connect({
   seedFile: SEED_FILE,
   legacyJsonFile: LEGACY_JSON_FILE,
 });
-const runtimeDefaults = { ollamaEnabled: OLLAMA_ENABLED, ollamaBaseUrl: OLLAMA_BASE_URL, ollamaModel: OLLAMA_MODEL };
+const runtimeDefaults = {
+  aiProvider: String(process.env.AI_PROVIDER || "auto").toLowerCase(),
+  ollamaEnabled: OLLAMA_ENABLED, ollamaBaseUrl: OLLAMA_BASE_URL, ollamaModel: OLLAMA_MODEL,
+  openaiEnabled: OPENAI_ENABLED, openaiBaseUrl: OPENAI_BASE_URL, openaiModel: OPENAI_MODEL,
+};
 let runtimeConfig = { ...runtimeDefaults, ...(await database.getRuntimeConfig()) };
 const activeOllamaConfig = () => ({ enabled: Boolean(runtimeConfig.ollamaEnabled), baseUrl: String(runtimeConfig.ollamaBaseUrl || OLLAMA_BASE_URL).replace(/\/+$/, ""), model: String(runtimeConfig.ollamaModel || OLLAMA_MODEL).trim() });
+const activeOpenAiConfig = () => ({
+  enabled: Boolean(runtimeConfig.openaiEnabled),
+  baseUrl: String(runtimeConfig.openaiBaseUrl || OPENAI_BASE_URL).replace(/\/+$/, ""),
+  model: String(runtimeConfig.openaiModel || OPENAI_MODEL).trim(),
+  configured: Boolean(process.env.OPENAI_API_KEY),
+});
+const activeAiConfig = () => ({ provider: ["auto", "openai", "ollama"].includes(runtimeConfig.aiProvider) ? runtimeConfig.aiProvider : "auto", ollama: activeOllamaConfig(), openai: activeOpenAiConfig() });
 const gmailImporter = new GmailInvoiceImporter(database);
 let automationRuntime = { running: false, lastRunAt: null, lastError: "", reason: "", result: null };
 
@@ -113,19 +138,58 @@ function sanitizeRuntimeConfig(payload) {
   const value = payload && typeof payload === "object" ? payload : {};
   const baseUrl = String(value.ollamaBaseUrl || "").trim().replace(/\/+$/, "");
   const model = String(value.ollamaModel || "").trim();
+  const openaiBaseUrl = String(value.openaiBaseUrl || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
+  const openaiModel = String(value.openaiModel || "").trim();
+  const aiProvider = String(value.aiProvider || "auto").toLowerCase();
+  if (!["auto", "openai", "ollama"].includes(aiProvider)) throw new Error("Bitte einen gültigen KI-Anbieter auswählen.");
   if (!/^https?:\/\/[^\s]+$/i.test(baseUrl)) throw new Error("Die Ollama-Adresse muss mit http:// oder https:// beginnen.");
   if (!/^[a-zA-Z0-9._:-]{1,120}$/.test(model)) throw new Error("Der Ollama-Modellname enthält ungültige Zeichen.");
-  return { ollamaEnabled: Boolean(value.ollamaEnabled), ollamaBaseUrl: baseUrl, ollamaModel: model };
+  if (openaiBaseUrl !== "https://api.openai.com/v1") throw new Error("Für ChatGPT ist ausschließlich die offizielle OpenAI-API-Adresse zulässig.");
+  if (!/^[a-zA-Z0-9._:-]{1,120}$/.test(openaiModel)) throw new Error("Der OpenAI-Modellname enthält ungültige Zeichen.");
+  return {
+    aiProvider,
+    ollamaEnabled: Boolean(value.ollamaEnabled), ollamaBaseUrl: baseUrl, ollamaModel: model,
+    openaiEnabled: Boolean(value.openaiEnabled), openaiBaseUrl, openaiModel,
+  };
+}
+
+const ADMIN_SETTING_DEFINITIONS = [
+  ["PUID", "PUID", "number", "System"], ["PGID", "PGID", "number", "System"], ["TZ", "Zeitzone", "text", "System"],
+  ["PGHOST", "PostgreSQL-Host", "text", "PostgreSQL"], ["PGPORT", "PostgreSQL-Port", "number", "PostgreSQL"], ["PGDATABASE", "PostgreSQL-Datenbank", "text", "PostgreSQL"], ["PGUSER", "PostgreSQL-Benutzer", "text", "PostgreSQL"], ["PGSSLMODE", "PostgreSQL TLS", "select", "PostgreSQL", ["disable", "prefer", "require", "verify-ca", "verify-full"]], ["PGPOOL_MAX", "PostgreSQL Pool", "number", "PostgreSQL"],
+  ["DASHBOARD_USER", "Dashboard-Benutzer", "text", "Dashboard"], ["HOME_ASSISTANT_ORIGIN", "Home-Assistant-Origin", "url", "Dashboard"],
+  ["GMAIL_ENABLED", "Gmail-Import", "boolean", "Gmail"], ["GMAIL_USER", "Gmail-Benutzer", "text", "Gmail"], ["GMAIL_INVOICE_LABEL", "Rechnungslabel", "text", "Gmail"], ["GMAIL_PROCESSED_LABEL", "Verarbeitet-Label", "text", "Gmail"], ["GMAIL_POLL_MINUTES", "Abrufintervall (Minuten)", "number", "Gmail"],
+  ["ENABLE_BANKING_ENABLED", "Enable Banking", "boolean", "Banking"], ["ENABLE_BANKING_REDIRECT_URL", "Banking-Callback", "url", "Banking"], ["ENABLE_BANKING_COUNTRY", "Banking-Land", "text", "Banking"], ["ENABLE_BANKING_SYNC_MINUTES", "Sync-Intervall (Minuten)", "number", "Banking"], ["ENABLE_BANKING_COOLDOWN_HOURS", "Cooldown (Stunden)", "number", "Banking"], ["ENABLE_BANKING_OVERLAP_DAYS", "Überlappung (Tage)", "number", "Banking"], ["ENABLE_BANKING_ACCOUNT_REFRESH_HOURS", "Konten-Aktualisierung (Stunden)", "number", "Banking"], ["ENABLE_BANKING_INITIAL_DATE", "Banking-Startdatum", "date", "Banking"],
+  ["AI_AUTOMATION_MINUTES", "KI-Automatik (Minuten)", "number", "KI"],
+];
+const ADMIN_SETTING_KEYS = new Set(ADMIN_SETTING_DEFINITIONS.map(([key]) => key));
+
+function editableSettings() {
+  return ADMIN_SETTING_DEFINITIONS.map(([key, label, type, group, options]) => ({
+    key, label, type, group, ...(options ? { options } : {}),
+    value: String(fileConfig[key] ?? process.env[key] ?? ""),
+  }));
+}
+
+function sanitizeEditableSettings(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Die Einstellungen sind ungültig.");
+  const next = { ...fileConfig };
+  for (const [key, raw] of Object.entries(payload)) {
+    if (!ADMIN_SETTING_KEYS.has(key)) throw new Error(`Die Einstellung ${key} darf nicht geändert werden.`);
+    const definition = ADMIN_SETTING_DEFINITIONS.find(([candidate]) => candidate === key);
+    const type = definition[2];
+    let value = type === "boolean" ? (raw === true || String(raw).toLowerCase() === "true" ? "true" : "false") : String(raw ?? "").trim();
+    if (value.length > 1000 || /\0|\r|\n/.test(value)) throw new Error(`${definition[1]} enthält einen ungültigen Wert.`);
+    if (type === "number" && (!/^\d+$/.test(value) || Number(value) < 0 || Number(value) > 100000)) throw new Error(`${definition[1]} muss eine gültige positive Zahl sein.`);
+    if (type === "date" && value && !/^20\d{2}-\d{2}-\d{2}$/.test(value)) throw new Error(`${definition[1]} ist kein gültiges Datum.`);
+    if (type === "url" && value && !/^https?:\/\/[^\s]+$/i.test(value)) throw new Error(`${definition[1]} muss mit http:// oder https:// beginnen.`);
+    if (definition[4] && !definition[4].includes(value)) throw new Error(`${definition[1]} enthält keine erlaubte Auswahl.`);
+    next[key] = value;
+  }
+  return next;
 }
 function adminStatusPayload(databaseStatus) {
-  return { protected: AUTH_ENABLED, runtimeConfig: activeOllamaConfig(),
+  return { protected: AUTH_ENABLED, runtimeConfig: activeAiConfig(), settings: editableSettings(), automationIntervalMinutes: AI_AUTOMATION_MINUTES,
     database: { engine: databaseStatus.engine, database: databaseStatus.database, username: databaseStatus.username, updatedAt: databaseStatus.updatedAt },
-    config: [
-      ["PUID", process.env.PUID || "99"], ["PGID", process.env.PGID || "100"], ["Zeitzone", process.env.TZ || "Europe/Berlin"],
-      ["PostgreSQL-Host", process.env.PGHOST || "nicht gesetzt"], ["PostgreSQL-Port", process.env.PGPORT || "5432"], ["PostgreSQL-Datenbank", process.env.PGDATABASE || "haushaltsplan"], ["PostgreSQL-Benutzer", process.env.PGUSER || "nicht gesetzt"], ["PostgreSQL TLS", process.env.PGSSLMODE || "disable"], ["PostgreSQL Pool", process.env.PGPOOL_MAX || "5"],
-      ["Dashboard-Benutzer", AUTH_USER || "nicht gesetzt"], ["Gmail-Import", String(process.env.GMAIL_ENABLED || "false")], ["Gmail-Benutzer", process.env.GMAIL_USER || "nicht gesetzt"], ["Gmail-Intervall", `${process.env.GMAIL_POLL_MINUTES || "5"} Minuten`],
-      ["Enable Banking", String(process.env.ENABLE_BANKING_ENABLED || "false")], ["Banking-Land", process.env.ENABLE_BANKING_COUNTRY || "DE"], ["Banking-Intervall", `${process.env.ENABLE_BANKING_SYNC_MINUTES || "360"} Minuten`], ["Banking-Callback", process.env.ENABLE_BANKING_REDIRECT_URL || "nicht gesetzt"],
-    ].map(([label, value]) => ({ label, value })),
     secrets: SECRET_ENV_NAMES.map((name) => ({ name, configured: Boolean(process.env[name]) })),
     github: { note: "GitHub-Tokens werden bewusst nicht im Dashboard oder Container gespeichert." } };
 }
@@ -274,53 +338,65 @@ function cleanOllamaAnalysisPayload(payload) {
   };
 }
 
-async function runOllamaAnalysis(payload) {
-  const ollamaConfig = activeOllamaConfig();
-  if (!ollamaConfig.enabled) {
-    const error = new Error("Die lokale KI ist im Admin-Panel deaktiviert.");
-    error.statusCode = 503;
-    throw error;
-  }
-  if (!ollamaConfig.model) {
-    const error = new Error("Für die lokale KI ist kein Ollama-Modell konfiguriert.");
-    error.statusCode = 503;
-    throw error;
-  }
-  const prompt = [
-    "Du analysierst eine anonymisierte Monatsübersicht eines privaten Haushalts.",
-    "Antworte auf Deutsch, sachlich und kurz in Markdown mit genau diesen Abschnitten:",
-    "1. Kurzfazit, 2. Auffälligkeiten, 3. Kategorien, 4. Nächste Schritte.",
-    "Nenne nur Beobachtungen und unverbindliche Vorschläge. Erfinde keine Daten.",
-    "Du darfst keine Buchungen ändern, keine Überweisungen empfehlen und keine Entscheidungen treffen.",
-    "Die folgenden Daten enthalten nur aggregierte Monatswerte und Kategorien:",
-    JSON.stringify(payload),
-  ].join("\n");
-  let response;
-  try {
-    response = await fetch(`${ollamaConfig.baseUrl}/api/generate`, {
+function selectedAiProviders() {
+  const config = activeAiConfig();
+  const available = [];
+  if (config.openai.enabled && config.openai.configured) available.push("openai");
+  if (config.ollama.enabled) available.push("ollama");
+  if (config.provider === "auto") return available;
+  return available.includes(config.provider) ? [config.provider] : [];
+}
+
+function openAiOutputText(result) {
+  if (String(result?.output_text || "").trim()) return String(result.output_text).trim();
+  return (Array.isArray(result?.output) ? result.output : []).flatMap((item) => Array.isArray(item?.content) ? item.content : [])
+    .filter((part) => part?.type === "output_text" && part.text).map((part) => String(part.text)).join("\n").trim();
+}
+
+async function requestAiProvider(provider, prompt, { json = false, timeoutMs = 180_000 } = {}) {
+  if (provider === "openai") {
+    const config = activeOpenAiConfig();
+    const upstream = await fetch(`${config.baseUrl}/responses`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      signal: AbortSignal.timeout(90_000),
-      body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: false, think: false, options: { temperature: 0.2, num_predict: 800 } }),
+      headers: { "content-type": "application/json", authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({ model: config.model, input: prompt, store: false, max_output_tokens: json ? 4000 : 2000 }),
     });
-  } catch (cause) {
-    const error = new Error(`Ollama ist nicht erreichbar (${ollamaConfig.baseUrl}).`);
-    error.statusCode = 502;
-    error.cause = cause;
+    const result = await upstream.json().catch(() => ({}));
+    const output = openAiOutputText(result);
+    if (!upstream.ok || !output) throw new Error(result?.error?.message || "ChatGPT konnte keine Antwort erzeugen.");
+    return { text: output.slice(0, 24000), provider, model: config.model };
+  }
+  const config = activeOllamaConfig();
+  const upstream = await fetch(`${config.baseUrl}/api/generate`, {
+    method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(timeoutMs),
+    body: JSON.stringify({ model: config.model, prompt, stream: false, think: false, ...(json ? { format: "json" } : {}), options: { temperature: json ? 0 : 0.2, num_predict: json ? 1600 : 800 } }),
+  });
+  const result = await upstream.json().catch(() => ({}));
+  const output = String(result.response || "").trim();
+  if (!upstream.ok || !output) throw new Error(result.error || "Ollama konnte keine Antwort erzeugen.");
+  return { text: output.slice(0, 24000), provider, model: config.model };
+}
+
+async function completeWithAi(prompt, options = {}) {
+  const providers = selectedAiProviders();
+  if (!providers.length) {
+    const error = new Error("Kein einsatzbereiter KI-Anbieter konfiguriert. Bitte ChatGPT oder Ollama im Adminpanel aktivieren.");
+    error.statusCode = 503;
     throw error;
   }
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || !String(result.response || "").trim()) {
-    const error = new Error(String(result.error || "Ollama konnte keine Analyse erzeugen."));
-    error.statusCode = 502;
-    throw error;
+  const errors = [];
+  for (const provider of providers) {
+    try { return await requestAiProvider(provider, prompt, options); }
+    catch (error) { errors.push(`${provider === "openai" ? "ChatGPT" : "Ollama"}: ${error.message}`); }
   }
-  return String(result.response).trim().slice(0, 12000);
+  const error = new Error(errors.join(" · ") || "Die KI ist nicht erreichbar.");
+  error.statusCode = 502;
+  throw error;
 }
 
 async function autoClassifyN26Expenses() {
-  const ollamaConfig = activeOllamaConfig();
-  if (!ollamaConfig.enabled) return { updated: 0, skipped: "disabled" };
+  if (!selectedAiProviders().length) return { updated: 0, skipped: "disabled" };
   const total = { updated: 0, categorized: 0, fixedMatched: 0, loanMatched: 0, considered: 0, passes: 0, events: [] };
   try {
     for (let pass = 0; pass < 10; pass += 1) {
@@ -339,13 +415,8 @@ async function autoClassifyN26Expenses() {
         `Erlaubte Kategorien: ${JSON.stringify(batch.categories)}`,
         `Ausgaben: ${JSON.stringify(batch.items)}`,
       ].join("\n");
-      const upstream = await fetch(`${ollamaConfig.baseUrl}/api/generate`, {
-        method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(180_000),
-        body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: false, think: false, format: "json", options: { temperature: 0, num_predict: 1200 } }),
-      });
-      const result = await upstream.json().catch(() => ({}));
-      if (!upstream.ok || !String(result.response || "").trim()) throw new Error(result.error || "Keine Kategorisierung empfangen.");
-      const parsed = JSON.parse(String(result.response).replace(/^```(?:json)?\s*|\s*```$/gi, "").trim());
+      const completion = await completeWithAi(prompt, { json: true, timeoutMs: 180_000 });
+      const parsed = JSON.parse(completion.text.replace(/^```(?:json)?\s*|\s*```$/gi, "").trim());
       const allowedIds = new Set(batch.items.map((item) => item.transactionId));
       const allowedCategories = new Set(batch.categories);
       const itemsById = new Map(batch.items.map((item) => [item.transactionId, item]));
@@ -360,7 +431,7 @@ async function autoClassifyN26Expenses() {
         return String(assignment?.kind || "") === "category" && allowedCategories.has(String(assignment?.category || ""))
           && Number(assignment?.confidence) >= 0.6;
       });
-      const applied = await database.applyN26ExpenseCategories(assignments);
+      const applied = await database.applyN26ExpenseCategories(assignments.map((assignment) => ({ ...assignment, provider: completion.provider, model: completion.model })));
       total.considered += batch.items.length;
       total.passes += 1;
       for (const key of ["updated", "categorized", "fixedMatched", "loanMatched"]) total[key] += Number(applied[key] || 0);
@@ -442,6 +513,7 @@ async function handleRequest(request, response) {
         lastError: Boolean(enableBanking.status().lastError),
       },
       ollama: activeOllamaConfig(),
+      ai: activeAiConfig(),
     });
     return;
   }
@@ -530,25 +602,44 @@ async function handleRequest(request, response) {
     sendJson(response, 200, await runBackgroundAutomation("manual-admin")); return;
   }
   if (pathname === "/api/admin/runtime-config" && request.method === "PUT") {
-    try { runtimeConfig = sanitizeRuntimeConfig(await readRequestJson(request)); await database.setRuntimeConfig(runtimeConfig); sendJson(response, 200, { saved: true, runtimeConfig: activeOllamaConfig() }); }
+    try { runtimeConfig = sanitizeRuntimeConfig(await readRequestJson(request)); await database.setRuntimeConfig(runtimeConfig); sendJson(response, 200, { saved: true, runtimeConfig: activeAiConfig() }); }
     catch (error) { sendJson(response, 422, { error: error.message || "Die Konfiguration ist ungültig." }); } return;
+  }
+  if (pathname === "/api/admin/settings" && request.method === "PUT") {
+    try {
+      const next = sanitizeEditableSettings(await readRequestJson(request));
+      const temporary = CONFIG_FILE + ".new-" + randomUUID();
+      await writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o660 });
+      await rename(temporary, CONFIG_FILE);
+      fileConfig = next;
+      for (const key of CONFIG_ENV_KEYS) if (next[key] !== undefined) process.env[key] = String(next[key]);
+      AUTH_USER = process.env.DASHBOARD_USER || "";
+      AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
+      sendJson(response, 200, { saved: true, restartRequired: true, settings: editableSettings() });
+    } catch (error) { sendJson(response, 422, { error: error.message || "Einstellungen konnten nicht gespeichert werden." }); }
+    return;
   }
   if (pathname === "/api/admin/secrets" && request.method === "PUT") {
     try {
       const payload = await readRequestJson(request);
       const updated = [];
-      for (const [field, filename] of ADMIN_EDITABLE_SECRETS) {
+      for (const [field, secret] of ADMIN_EDITABLE_SECRETS) {
         if (payload[field] === undefined) continue;
         const value = String(payload[field] || "");
         if (!value || value.length > 4096 || /\0/.test(value)) throw new Error("Ein Zugangswert ist ungültig.");
-        const target = path.join(SECRET_DIRECTORY, filename);
+        const target = path.join(SECRET_DIRECTORY, secret.filename);
         const temporary = target + ".new-" + randomUUID();
         await writeFile(temporary, value, { mode: 0o660 });
         await rename(temporary, target);
+        process.env[secret.env] = value;
+        if (secret.env === "DASHBOARD_PASSWORD") {
+          AUTH_PASSWORD = value;
+          AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
+        }
         updated.push(field);
       }
       if (!updated.length) throw new Error("Es wurde kein neuer Zugangswert eingegeben.");
-      sendJson(response, 200, { saved: true, updated, restartRequired: true });
+      sendJson(response, 200, { saved: true, updated, restartRequired: updated.some((field) => field !== "openaiApiKey" && field !== "dashboardPassword") });
     } catch (error) {
       sendJson(response, 422, { error: error.message || "Zugangsdaten konnten nicht gespeichert werden." });
     }
@@ -569,6 +660,16 @@ async function handleRequest(request, response) {
     } catch (error) { sendJson(response, 502, { ok: false, error: error.message || "Ollama ist nicht erreichbar." }); }
     return;
   }
+  if (pathname === "/api/admin/test/openai" && request.method === "POST") {
+    try {
+      const config = activeOpenAiConfig();
+      if (!config.enabled) throw new Error("ChatGPT ist nicht aktiviert.");
+      if (!config.configured) throw new Error("Der OpenAI-API-Schlüssel fehlt.");
+      const result = await requestAiProvider("openai", "Antworte ausschließlich mit: Verbindung erfolgreich", { timeoutMs: 30_000 });
+      sendJson(response, 200, { ok: true, message: `ChatGPT erreichbar (${result.model}).` });
+    } catch (error) { sendJson(response, 502, { ok: false, error: error.message || "ChatGPT ist nicht erreichbar." }); }
+    return;
+  }
   if (pathname === "/api/admin/test/banking" && request.method === "POST") {
     try {
       const result = await enableBanking.testConnection();
@@ -576,19 +677,21 @@ async function handleRequest(request, response) {
     } catch (error) { sendJson(response, 502, { ok: false, error: error.message || "Enable Banking ist nicht erreichbar." }); }
     return;
   }
+  if (pathname === "/api/admin/test/gmail" && request.method === "POST") {
+    try { const result = await gmailImporter.testConnection(); sendJson(response, 200, { ok: true, message: `Gmail erreichbar (${result.messages} Nachrichten im Eingangslabel).` }); }
+    catch (error) { sendJson(response, error.statusCode || 502, { ok: false, error: error.message || "Gmail ist nicht erreichbar." }); }
+    return;
+  }
   if (pathname === "/api/ollama/status" && request.method === "GET") {
     sendJson(response, 200, activeOllamaConfig()); return;
   }
+  if (pathname === "/api/ai/status" && request.method === "GET") {
+    sendJson(response, 200, activeAiConfig()); return;
+  }
 
-  if (pathname === "/api/ollama/analyze" && request.method === "POST") {
+  if (["/api/ai/analyze", "/api/ollama/analyze"].includes(pathname) && request.method === "POST") {
     try {
       const payload = cleanOllamaAnalysisPayload(await readRequestJson(request));
-      const ollamaConfig = activeOllamaConfig();
-      if (!ollamaConfig.enabled) {
-        const error = new Error("Die lokale KI ist nicht aktiviert. Aktiviere sie im Admin-Panel.");
-        error.statusCode = 503;
-        throw error;
-      }
       const prompt = [
         "Du analysierst eine anonymisierte Monatsübersicht eines privaten Haushalts.",
         "Antworte auf Deutsch, sachlich und kurz in Markdown mit genau diesen Abschnitten:",
@@ -603,49 +706,22 @@ async function handleRequest(request, response) {
         "Die folgenden Daten enthalten nur aggregierte Monatswerte und Kategorien:",
         JSON.stringify(payload),
       ].join("\n");
-      const upstream = await fetch(`${ollamaConfig.baseUrl}/api/generate`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: AbortSignal.timeout(600_000),
-        body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: true, think: false, options: { temperature: 0.2, num_predict: 800 } }),
-      });
-      if (!upstream.ok || !upstream.body) {
-        const result = await upstream.json().catch(() => ({}));
-        throw new Error(String(result.error || "Ollama konnte die Analyse nicht starten."));
-      }
+      const completion = await completeWithAi(prompt, { timeoutMs: 600_000 });
       response.writeHead(200, {
         "Content-Type": "application/x-ndjson; charset=utf-8",
         "Cache-Control": "no-store",
         "X-Accel-Buffering": "no",
       });
-      let pending = "";
       const emit = (message) => response.write(`${JSON.stringify(message)}\n`);
-      for await (const chunk of upstream.body) {
-        pending += Buffer.from(chunk).toString("utf8");
-        const lines = pending.split("\n");
-        pending = lines.pop() || "";
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          try {
-            const event = JSON.parse(line);
-            if (event.response) emit({ delta: String(event.response) });
-            if (event.done) emit({ done: true, model: ollamaConfig.model, period: payload.period });
-          } catch { /* Ungültige Ollama-Zeile überspringen. */ }
-        }
-      }
-      if (pending.trim()) {
-        try {
-          const event = JSON.parse(pending);
-          if (event.response) emit({ delta: String(event.response) });
-        } catch { /* Ungültige Restzeile überspringen. */ }
-      }
+      emit({ delta: completion.text });
+      emit({ done: true, model: completion.model, provider: completion.provider, period: payload.period });
       response.end();
     } catch (error) {
       if (response.headersSent) {
-        response.write(`${JSON.stringify({ error: error.message || "Die lokale KI-Analyse ist fehlgeschlagen." })}\n`);
+        response.write(`${JSON.stringify({ error: error.message || "Die KI-Analyse ist fehlgeschlagen." })}\n`);
         response.end();
       } else {
-        sendJson(response, error.statusCode || 502, { error: error.message || "Die lokale KI-Analyse ist fehlgeschlagen." });
+        sendJson(response, error.statusCode || 502, { error: error.message || "Die KI-Analyse ist fehlgeschlagen." });
       }
     }
     return;
@@ -968,7 +1044,7 @@ server.listen(PORT, HOST, () => {
   firstClassification.unref?.();
   const classificationTimer = setInterval(() => runBackgroundAutomation("scheduled").catch((error) => {
     console.error("Regelmäßige KI-Automatik fehlgeschlagen:", error);
-  }), 15 * 60_000);
+  }), AI_AUTOMATION_MINUTES * 60_000);
   classificationTimer.unref?.();
   if (gmailImporter.status().enabled) console.log(`Gmail-Rechnungsimport aktiv: ${gmailImporter.status().sourceLabel}`);
 });
