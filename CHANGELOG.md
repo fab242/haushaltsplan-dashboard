@@ -5,6 +5,17 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.90] - 2026-09-20
+
+### Geändert
+
+- Die Monatsanalyse erhält den geprüften Zahlungsstatus jeder Kreditrate und nennt bereits eingezogene Raten nicht mehr als Unklarheit.
+- Erstellte Analysen lassen sich direkt in der Analyse-Kachel bearbeiten, speichern und nach einem Neuladen erneut öffnen.
+
+### Behoben
+
+- Amazon-Visa-Monatsabrechnungen über `Riverty Bank S.A.` werden anhand des Verwendungszwecks `Amazon Monatsabrechnung` auch bei variablem Betrag als bezahlt erkannt.
+
 ## [1.3.89] - 2026-09-19
 
 ### Geändert
