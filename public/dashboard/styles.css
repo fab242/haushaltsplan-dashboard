@@ -2838,6 +2838,20 @@ body {
   overflow-wrap: anywhere;
 }
 
+.ai-analysis-editor {
+  width: 100%;
+  min-height: 360px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.65;
+  box-shadow: var(--soft-pressed);
+}
+
 .ai-analysis-result h2,
 .ai-analysis-result h3,
 .ai-analysis-result h4 {
