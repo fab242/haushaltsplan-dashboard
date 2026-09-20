@@ -167,3 +167,15 @@ test("KI-Analyse berücksichtigt bestätigte Fixkosten und zeigt nur unklare Aus
   assert.match(server, /kind=fixed_cost und fixedCostId aus fixedCosts/);
   assert.match(server, /Erfinde weder Fixkosten-IDs noch Kategorien/);
 });
+
+test("KI-Automatik läuft im Hintergrund, protokolliert Änderungen und bereinigt die Prognose", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
+  assert.match(server, /initialAutomation/);
+  assert.match(server, /kind=loan und loanId aus loans/);
+  assert.match(app, /KI-Automatik – Änderungen je Monat/);
+  assert.match(app, /KI-bereinigter Ø/);
+  assert.match(app, /classifiedOtherActual/);
+  assert.match(styles, /\.ai-change-list/);
+});

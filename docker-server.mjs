@@ -304,55 +304,56 @@ async function runOllamaAnalysis(payload) {
 async function autoClassifyN26Expenses() {
   const ollamaConfig = activeOllamaConfig();
   if (!ollamaConfig.enabled) return { updated: 0, skipped: "disabled" };
-  const batch = await database.listN26CategorizationCandidates({ limit: 80 });
-  if (!batch.items.length) return { updated: 0, skipped: "empty" };
-  const prompt = [
-    "Prüfe deutsche Bankausgaben zuerst gegen die je Buchung angebotenen, noch offenen Fixkosten aus den Stammdaten.",
-    "Antworte ausschließlich als JSON-Objekt mit dem Feld assignments.",
-    "Jeder Eintrag hat transactionId, kind und confidence zwischen 0 und 1.",
-    "Bei einem eindeutigen wiederkehrenden Fixkostentreffer: kind=fixed_cost und fixedCostId aus fixedCosts.",
-    "Markiere Fixkosten nur bei klarer inhaltlicher Übereinstimmung von Empfänger oder Buchungstext; ein ähnlicher Betrag allein genügt nicht.",
-    "Bei mehreren plausiblen Fixkosten oder sonstiger Unsicherheit niemals fixed_cost wählen.",
-    "Alle übrigen Ausgaben: kind=category und category aus der erlaubten Liste.",
-    "Erfinde weder Fixkosten-IDs noch Kategorien.",
-    `Erlaubte Kategorien: ${JSON.stringify(batch.categories)}`,
-    `Ausgaben: ${JSON.stringify(batch.items)}`,
-  ].join("\n");
+  const total = { updated: 0, categorized: 0, fixedMatched: 0, loanMatched: 0, considered: 0, passes: 0, events: [] };
   try {
-    const upstream = await fetch(`${ollamaConfig.baseUrl}/api/generate`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      signal: AbortSignal.timeout(180_000),
-      body: JSON.stringify({
-        model: ollamaConfig.model,
-        prompt,
-        stream: false,
-        think: false,
-        format: "json",
-        options: { temperature: 0, num_predict: 1200 },
-      }),
-    });
-    const result = await upstream.json().catch(() => ({}));
-    if (!upstream.ok || !String(result.response || "").trim()) throw new Error(result.error || "Keine Kategorisierung empfangen.");
-    const parsed = JSON.parse(String(result.response).replace(/^```(?:json)?\s*|\s*```$/gi, "").trim());
-    const allowedIds = new Set(batch.items.map((item) => item.transactionId));
-    const allowedCategories = new Set(batch.categories);
-    const itemsById = new Map(batch.items.map((item) => [item.transactionId, item]));
-    const assignments = (Array.isArray(parsed) ? parsed : parsed.assignments || []).filter((assignment) => {
-      const transactionId = String(assignment?.transactionId || "");
-      if (!allowedIds.has(transactionId)) return false;
-      if (String(assignment?.kind || "") === "fixed_cost") {
-        return Number(assignment?.confidence) >= 0.8
-          && (itemsById.get(transactionId)?.fixedCosts || []).some((fixedCost) => fixedCost.id === String(assignment?.fixedCostId || ""));
-      }
-      return String(assignment?.kind || "") === "category"
-        && allowedCategories.has(String(assignment?.category || ""))
-        && Number(assignment?.confidence) >= 0.6;
-    });
-    return { ...(await database.applyN26ExpenseCategories(assignments)), considered: batch.items.length };
+    for (let pass = 0; pass < 10; pass += 1) {
+      const batch = await database.listN26CategorizationCandidates({ limit: 80 });
+      if (!batch.items.length) return total.updated ? total : { ...total, skipped: "empty" };
+      const prompt = [
+        "Verwalte diese deutschen Bankausgaben anhand der angebotenen Stammdaten.",
+        "Antworte ausschließlich als JSON-Objekt mit dem Feld assignments.",
+        "Jeder Eintrag hat transactionId, kind und confidence zwischen 0 und 1.",
+        "Eindeutige Fixkosten: kind=fixed_cost und fixedCostId aus fixedCosts.",
+        "Eindeutige Kreditraten: kind=loan und loanId aus loans.",
+        "Fixkosten oder Kredite nur bei klarer Übereinstimmung von Empfänger oder Buchungstext wählen; ein ähnlicher Betrag allein genügt nicht.",
+        "Alle übrigen Ausgaben: kind=category und category aus der erlaubten Liste.",
+        "Erfinde weder Fixkosten-IDs noch Kategorien. Erfinde auch keine Kredit-IDs.",
+        "Bei Unsicherheit kategorisiere die Ausgabe, statt Fixkosten oder Kredit zu schließen.",
+        `Erlaubte Kategorien: ${JSON.stringify(batch.categories)}`,
+        `Ausgaben: ${JSON.stringify(batch.items)}`,
+      ].join("\n");
+      const upstream = await fetch(`${ollamaConfig.baseUrl}/api/generate`, {
+        method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(180_000),
+        body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: false, think: false, format: "json", options: { temperature: 0, num_predict: 1200 } }),
+      });
+      const result = await upstream.json().catch(() => ({}));
+      if (!upstream.ok || !String(result.response || "").trim()) throw new Error(result.error || "Keine Kategorisierung empfangen.");
+      const parsed = JSON.parse(String(result.response).replace(/^```(?:json)?\s*|\s*```$/gi, "").trim());
+      const allowedIds = new Set(batch.items.map((item) => item.transactionId));
+      const allowedCategories = new Set(batch.categories);
+      const itemsById = new Map(batch.items.map((item) => [item.transactionId, item]));
+      const assignments = (Array.isArray(parsed) ? parsed : parsed.assignments || []).filter((assignment) => {
+        const transactionId = String(assignment?.transactionId || "");
+        const item = itemsById.get(transactionId);
+        if (!allowedIds.has(transactionId)) return false;
+        if (String(assignment?.kind || "") === "fixed_cost") return Number(assignment?.confidence) >= 0.8
+          && (item?.fixedCosts || []).some((fixedCost) => fixedCost.id === String(assignment?.fixedCostId || ""));
+        if (String(assignment?.kind || "") === "loan") return Number(assignment?.confidence) >= 0.8
+          && (item?.loans || []).some((loan) => loan.id === String(assignment?.loanId || ""));
+        return String(assignment?.kind || "") === "category" && allowedCategories.has(String(assignment?.category || ""))
+          && Number(assignment?.confidence) >= 0.6;
+      });
+      const applied = await database.applyN26ExpenseCategories(assignments);
+      total.considered += batch.items.length;
+      total.passes += 1;
+      for (const key of ["updated", "categorized", "fixedMatched", "loanMatched"]) total[key] += Number(applied[key] || 0);
+      total.events.push(...(applied.events || []));
+      if (!applied.updated) break;
+    }
+    return total;
   } catch (error) {
     console.warn(`Automatische Fixkosten-/Ausgabenklassifizierung übersprungen: ${error.message}`);
-    return { updated: 0, error: error.message || "Kategorisierung fehlgeschlagen." };
+    return { ...total, error: error.message || "Kategorisierung fehlgeschlagen." };
   }
 }
 
@@ -506,7 +507,7 @@ async function handleRequest(request, response) {
     return;
   }
   if (pathname === "/api/admin/status" && request.method === "GET") {
-    sendJson(response, 200, adminStatusPayload(await database.status())); return;
+    sendJson(response, 200, { ...adminStatusPayload(await database.status()), automation: await database.automationSummary({ limit: 300 }) }); return;
   }
   if (pathname === "/api/admin/runtime-config" && request.method === "PUT") {
     try { runtimeConfig = sanitizeRuntimeConfig(await readRequestJson(request)); await database.setRuntimeConfig(runtimeConfig); sendJson(response, 200, { saved: true, runtimeConfig: activeOllamaConfig() }); }
@@ -935,6 +936,12 @@ server.listen(PORT, HOST, () => {
   if (!AUTH_ENABLED) console.log("Hinweis: HTTP-Anmeldung ist nicht aktiviert.");
   gmailImporter.start();
   enableBanking.start();
+  if (enableBanking.status().configured) {
+    const initialAutomation = setTimeout(() => enableBanking.syncAll().catch((error) => {
+      console.error("Initiale KI-/Banking-Automatik fehlgeschlagen:", error);
+    }), 5_000);
+    initialAutomation.unref?.();
+  }
   if (gmailImporter.status().enabled) console.log(`Gmail-Rechnungsimport aktiv: ${gmailImporter.status().sourceLabel}`);
 });
 

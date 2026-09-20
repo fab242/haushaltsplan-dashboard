@@ -95,6 +95,35 @@ function ensureMonth(data, monthKey) {
   return month;
 }
 
+export function appendAutomationEvents(source, events, recordedAt = new Date().toISOString()) {
+  const data = structuredClone(source);
+  const existing = Array.isArray(data.aiAutomationLog) ? data.aiAutomationLog : [];
+  const known = new Set(existing.map((entry) => `${entry.action}:${entry.transactionId || ""}:${entry.month || ""}`));
+  for (const event of events || []) {
+    const normalized = {
+      id: String(event.id || `ai-${event.action || "change"}-${event.transactionId || crypto.randomUUID()}`),
+      recordedAt: String(event.recordedAt || recordedAt),
+      month: String(event.month || ""),
+      action: String(event.action || "updated"),
+      title: String(event.title || "Automatische Änderung").slice(0, 160),
+      detail: String(event.detail || "").slice(0, 500),
+      amount: Number.isFinite(Number(event.amount)) ? Math.abs(Number(event.amount)) : null,
+      transactionId: String(event.transactionId || ""),
+      source: String(event.source || "automation"),
+      confidence: Number.isFinite(Number(event.confidence)) ? Math.max(0, Math.min(1, Number(event.confidence))) : null,
+    };
+    const key = `${normalized.action}:${normalized.transactionId}:${normalized.month}`;
+    if (!normalized.transactionId || !known.has(key)) {
+      existing.push(normalized);
+      known.add(key);
+    }
+  }
+  data.aiAutomationLog = existing
+    .sort((left, right) => String(right.recordedAt).localeCompare(String(left.recordedAt)))
+    .slice(0, 1000);
+  return data;
+}
+
 function isEligibleFixedCost(item, month, monthKey) {
   const record = month?.actuals?.fixed?.[item.id] || {};
   const period = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(monthKey);
@@ -636,6 +665,16 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
       plannedAmount: Number(fixedCost.amount || 0),
       bankMatch: String(fixedCost.bankMatch || "").slice(0, 200),
     }));
+    const loans = (data.loans || []).filter((loan) => {
+      const record = month?.actuals?.loans?.[loan.id] || {};
+      return !record.bankingTransactionId && !record.paymentDate && record.status !== "Bezahlt";
+    }).map((loan) => ({
+      id: String(loan.id),
+      name: String(loan.name || "Kreditrate").slice(0, 120),
+      account: String(loan.account || "").slice(0, 80),
+      plannedAmount: Number(loan.amount || 0),
+      bankMatch: String(loan.bankMatch || "").slice(0, 200),
+    }));
     for (const expense of month?.manualExpenses || []) {
       const pendingClassification = expense.categorySource === "pending-ai"
         || (!expense.categorySource && String(expense.category || "Sonstiges") === "Sonstiges");
@@ -651,6 +690,7 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
         account: String(expense.bankingAccount || "").slice(0, 80),
         amount: Number(expense.actual ?? expense.amount ?? 0),
         fixedCosts,
+        loans,
       });
       if (items.length >= maximum) return { categories, items };
     }
@@ -665,6 +705,8 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
   const claimedFixedCosts = new Set();
   let categorized = 0;
   let fixedMatched = 0;
+  let loanMatched = 0;
+  const events = [];
 
   for (const [monthKey, month] of Object.entries(data.months || {})) {
     const period = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(monthKey);
@@ -706,6 +748,46 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
           };
           claimedFixedCosts.add(claimKey);
           fixedMatched += 1;
+          events.push({
+            month: monthKey, action: "fixed-cost-paid", title: `${fixedCost.name || "Fixkosten"} als bezahlt markiert`,
+            detail: `Aus „Weitere Ausgaben“ übernommen; tatsächlicher Betrag und Buchungsdatum wurden gespeichert.`,
+            amount: Math.abs(Number(expense.actual ?? expense.amount) || 0), transactionId,
+            source: "ollama", confidence: Number(assignment.confidence),
+          });
+          continue;
+        }
+      }
+
+      if (String(assignment.kind || "") === "loan" && Number(assignment.confidence) >= 0.8) {
+        const loanId = String(assignment.loanId || "");
+        const loan = (data.loans || []).find((candidate) => String(candidate.id) === loanId);
+        const record = month?.actuals?.loans?.[loanId] || {};
+        const claimKey = `${monthKey}:loan:${loanId}`;
+        if (loan && !record.bankingTransactionId && !record.paymentDate && record.status !== "Bezahlt"
+          && !claimedFixedCosts.has(claimKey)) {
+          month.actuals ||= {};
+          month.actuals.loans ||= {};
+          month.actuals.loans[loanId] = {
+            ...record,
+            actual: Math.abs(Number(expense.actual ?? expense.amount) || 0),
+            status: "Bezahlt",
+            paymentDate: String(expense.date || ""),
+            bankingProvider: "N26",
+            bankingTransactionId: transactionId,
+            bankingAccount: String(expense.bankingAccount || loan.account || ""),
+            bankingCounterparty: String(expense.bankingCounterparty || expense.name || ""),
+            bankingMatchedAt: classifiedAt,
+            bankingMatchSource: "ollama",
+            bankingMatchConfidence: Math.max(0, Math.min(1, Number(assignment.confidence) || 0)),
+          };
+          claimedFixedCosts.add(claimKey);
+          loanMatched += 1;
+          events.push({
+            month: monthKey, action: "loan-paid", title: `${loan.name || "Kreditrate"} als bezahlt markiert`,
+            detail: "Aus „Weitere Ausgaben“ übernommen; tatsächlicher Betrag und Buchungsdatum wurden gespeichert.",
+            amount: Math.abs(Number(expense.actual ?? expense.amount) || 0), transactionId,
+            source: "ollama", confidence: Number(assignment.confidence),
+          });
           continue;
         }
       }
@@ -718,13 +800,20 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
         expense.categoryConfidence = Math.max(0, Math.min(1, Number(assignment.confidence) || 0));
         expense.categoryUpdatedAt = classifiedAt;
         categorized += 1;
+        events.push({
+          month: monthKey, action: "expense-categorized", title: `${expense.name || "Ausgabe"} kategorisiert`,
+          detail: `Kategorie „${category}“ aus den Stammdaten zugeordnet.`,
+          amount: Math.abs(Number(expense.actual ?? expense.amount) || 0), transactionId,
+          source: "ollama", confidence: Number(assignment.confidence),
+        });
       }
       kept.push(expense);
     }
     month.manualExpenses = kept;
   }
-  if (categorized || fixedMatched) data.updatedAt = classifiedAt;
-  return { data, updated: categorized + fixedMatched, categorized, fixedMatched };
+  const logged = appendAutomationEvents(data, events, classifiedAt);
+  if (categorized || fixedMatched || loanMatched) logged.updatedAt = classifiedAt;
+  return { data: logged, updated: categorized + fixedMatched + loanMatched, categorized, fixedMatched, loanMatched, events };
 }
 
 export function importUnmatchedN26Expenses(source, transactions, importedAt = new Date().toISOString()) {

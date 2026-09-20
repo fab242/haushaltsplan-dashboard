@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import pg from "pg";
 import { DashboardDatabase as SQLiteDashboardDatabase, validateDashboardData } from "./database.mjs";
-import { applyN26ExpenseClassifications, cleanupN26FixedCostDuplicates, importUnmatchedN26Expenses, importUnmatchedN26Income, n26ExpenseClassificationBatch, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments, replaceMonthExpensesWithN26 } from "./bank-reconciliation.mjs";
+import { appendAutomationEvents, applyN26ExpenseClassifications, cleanupN26FixedCostDuplicates, importUnmatchedN26Expenses, importUnmatchedN26Income, n26ExpenseClassificationBatch, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments, replaceMonthExpensesWithN26 } from "./bank-reconciliation.mjs";
 import { mergePlanningAccounts } from "./bank-account-sync.mjs";
 import { migrateFixedCostSchedules } from "./fixed-cost-schedule.mjs";
 import { migrateIncomeBankMatches, migrateLoanBankMatches } from "./loan-bank-match.mjs";
@@ -353,8 +353,15 @@ export class PostgresDashboardDatabase {
     return n26ExpenseClassificationBatch(await this.read(), { limit });
   }
 
+  async automationSummary({ limit = 200 } = {}) {
+    const data = await this.read();
+    const entries = (Array.isArray(data.aiAutomationLog) ? data.aiAutomationLog : [])
+      .slice(0, Math.max(1, Math.min(500, Number(limit) || 200)));
+    return { entries, lastRunAt: entries[0]?.recordedAt || null };
+  }
+
   async applyN26ExpenseCategories(assignments, categorizedAt = new Date().toISOString()) {
-    if (!Array.isArray(assignments) || !assignments.length) return { updated: 0, categorized: 0, fixedMatched: 0 };
+    if (!Array.isArray(assignments) || !assignments.length) return { updated: 0, categorized: 0, fixedMatched: 0, loanMatched: 0, events: [] };
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
@@ -368,7 +375,7 @@ export class PostgresDashboardDatabase {
         `, [JSON.stringify(result.data), SCHEMA_VERSION]);
       }
       await client.query("COMMIT");
-      return { updated: result.updated, categorized: result.categorized, fixedMatched: result.fixedMatched };
+      return { updated: result.updated, categorized: result.categorized, fixedMatched: result.fixedMatched, loanMatched: result.loanMatched, events: result.events };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;
@@ -813,15 +820,35 @@ export class PostgresDashboardDatabase {
       const incomeResult = reconcileN26Income(loanResult.data, transactions.rows);
       const manualIncomeResult = importUnmatchedN26Income(incomeResult.data, transactions.rows);
       const expenseResult = importUnmatchedN26Expenses(manualIncomeResult.data, transactions.rows);
+      const duplicateCleanup = cleanupN26FixedCostDuplicates(expenseResult.data);
+      const automationEvents = [
+        ...fixedResult.matches.map((match) => ({
+          month: match.month, action: "fixed-cost-paid", title: `${match.name || "Fixkosten"} als bezahlt markiert`,
+          detail: "Eindeutig anhand der N26-Buchung erkannt.", amount: match.amount,
+          transactionId: match.transactionId, source: "bank-rule", confidence: 1,
+        })),
+        ...loanResult.matches.map((match) => ({
+          month: match.month, action: "loan-paid", title: `${match.name || "Kreditrate"} als bezahlt markiert`,
+          detail: "Eindeutig anhand der N26-Buchung erkannt.", amount: match.amount,
+          transactionId: match.transactionId, source: "bank-rule", confidence: 1,
+        })),
+        ...duplicateCleanup.matches.map((match) => ({
+          month: match.month, action: match.kind === "loan" ? "loan-paid" : "fixed-cost-paid",
+          title: `${match.name || (match.kind === "loan" ? "Kreditrate" : "Fixkosten")} als bezahlt markiert`,
+          detail: "Bereits importierte N26-Ausgabe automatisch aus „Weitere Ausgaben“ verschoben.",
+          transactionId: match.transactionId, source: "bank-rule", confidence: 1,
+        })),
+      ];
+      const finalData = appendAutomationEvents(duplicateCleanup.data, automationEvents);
       const matched = fixedResult.matched + loanResult.matched + incomeResult.matched + manualIncomeResult.imported + expenseResult.imported;
       const removedInternalIncome = Number(manualIncomeResult.removedInternalIncome || 0);
       const mergedDuplicateIncome = Number(manualIncomeResult.mergedDuplicateIncome || 0);
-      if (matched || removedInternalIncome || mergedDuplicateIncome) {
+      if (matched || removedInternalIncome || mergedDuplicateIncome || duplicateCleanup.cleaned) {
         await client.query(`
           UPDATE haushaltsplan_state
           SET data = $1::jsonb, schema_version = $2, updated_at = CURRENT_TIMESTAMP
           WHERE id = 1
-        `, [JSON.stringify(expenseResult.data), SCHEMA_VERSION]);
+        `, [JSON.stringify(finalData), SCHEMA_VERSION]);
       }
       await client.query("COMMIT");
       return {
@@ -832,6 +859,7 @@ export class PostgresDashboardDatabase {
         incomeMatched: incomeResult.matched,
         manualIncomeImported: manualIncomeResult.imported,
         expenseImported: expenseResult.imported,
+        duplicatesMoved: duplicateCleanup.cleaned,
         removedInternalIncome,
         mergedDuplicateIncome,
       };

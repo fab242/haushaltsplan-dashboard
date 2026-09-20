@@ -640,23 +640,31 @@
   }
 
   function forecastForMonth(monthIndex) {
-    const current = monthModel(monthIndex).summary;
-    const completedMonths = Array.from({ length: monthIndex }, (_, index) => monthModel(index).summary)
-      .filter((item) => item.hasActual);
+    const currentModel = monthModel(monthIndex);
+    const current = currentModel.summary;
+    const categorizedOtherActual = (model) => sum(model.other.filter((item) => {
+      const pending = item.categorySource === "pending-ai"
+        || (!item.categorySource && String(item.category || "Sonstiges") === "Sonstiges");
+      return !pending;
+    }).map((item) => item.actual));
+    const completedMonths = Array.from({ length: monthIndex }, (_, index) => monthModel(index))
+      .filter((model) => model.summary.hasActual);
     const averageOtherActual = completedMonths.length
-      ? sum(completedMonths.map((item) => item.otherActual)) / completedMonths.length
+      ? sum(completedMonths.map((model) => categorizedOtherActual(model))) / completedMonths.length
       : null;
-    const estimatedOther = Math.max(current.otherPlan, current.otherActual, averageOtherActual ?? 0);
+    const classifiedOtherActual = categorizedOtherActual(currentModel);
+    const estimatedOther = Math.max(current.otherPlan, classifiedOtherActual, averageOtherActual ?? 0);
     const income = current.incomePlan;
     const expenses = current.fixedPlan + current.loanPlan + estimatedOther;
     return {
       comparisonMonthCount: completedMonths.length,
       averageOtherActual,
+      classifiedOtherActual,
       estimatedOther,
       income,
       expenses,
       balance: income - expenses,
-      remainingOther: Math.max(0, estimatedOther - current.otherActual),
+      remainingOther: Math.max(0, estimatedOther - classifiedOtherActual),
     };
   }
 
@@ -1258,7 +1266,7 @@
     const remainingForecastIncome = Math.max(0, Number(forecast.income || 0) - Number(summary.incomeActual || 0));
     const remainingFixedExpenses = sum(model.fixed.filter((item) => !item.paymentDate).map((item) => item.plan));
     const remainingLoanExpenses = sum(model.loans.filter((item) => !item.paymentDate).map((item) => item.plan));
-    const remainingOtherExpenses = Math.max(0, Number(forecast.estimatedOther || 0) - Number(summary.otherActual || 0));
+    const remainingOtherExpenses = Math.max(0, Number(forecast.estimatedOther || 0) - Number(forecast.classifiedOtherActual || 0));
     const remainingForecastExpenses = Math.round((remainingFixedExpenses + remainingLoanExpenses + remainingOtherExpenses) * 100) / 100;
     const forecastClosingBalance = n26Balance === null
       ? (carryover === null ? forecast.balance : carryover + forecast.balance)
@@ -1345,7 +1353,7 @@
         rows: [
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
           { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Plan ${money(summary.incomePlan)} · bereits erfasst ${money(summary.incomeActual)}` },
-          { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.comparisonMonthCount ? `Ø aus ${forecast.comparisonMonthCount} Vormonaten` : "Planwert, weil noch keine Vergleichsmonate vorhanden sind" },
+          { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.comparisonMonthCount ? `KI-bereinigter Ø aus ${forecast.comparisonMonthCount} Vormonaten; Fixkosten und Kredite ausgeschlossen` : "Planwert; Fixkosten und Kredite werden getrennt gerechnet" },
           { label: "Gesamtausgaben prognostiziert", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
           ...(remainingFixedExpenses > 0 ? [{ label: "Noch offene Fixkosten", value: `− ${money(remainingFixedExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
           ...(remainingLoanExpenses > 0 ? [{ label: "Noch offene Kreditraten", value: `− ${money(remainingLoanExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
@@ -1777,6 +1785,12 @@
     if (!status?.runtimeConfig) return pageHeader("Systemverwaltung", "Administration", status?.error || "Administration wird geladen.", "");
     const row = (label, value) => `<div class="admin-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
     const testResult = (name) => ui.adminTests[name] ? `<p class="panel-copy" style="margin:12px 0 0">${escapeHtml(ui.adminTests[name])}</p>` : "";
+    const automationEntries = Array.isArray(status.automation?.entries) ? status.automation.entries : [];
+    const automationRows = automationEntries.length ? automationEntries.slice(0, 80).map((entry) => {
+      const confidence = Number.isFinite(Number(entry.confidence)) ? ` · ${Math.round(Number(entry.confidence) * 100)} % sicher` : "";
+      const amount = Number.isFinite(Number(entry.amount)) ? ` · ${money(entry.amount)}` : "";
+      return `<div class="ai-change-row"><div><strong>${escapeHtml(entry.title || "Automatische Änderung")}</strong><span>${escapeHtml(entry.month || "Ohne Monat")}${escapeHtml(amount)}${escapeHtml(confidence)}</span></div><p>${escapeHtml(entry.detail || "")}</p><time>${escapeHtml(entry.recordedAt ? bankingDate(entry.recordedAt) : "–")}</time></div>`;
+    }).join("") : '<p class="panel-copy">Noch keine automatischen Änderungen protokolliert.</p>';
     return `${pageHeader("Systemverwaltung", "Administration", "Sensible Werte werden nur als Status angezeigt und nie im Browser übertragen.", "")}
       <section class="admin-grid">
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Lokale KI</h2><p class="panel-copy">Diese nicht geheimen Werte liegen in PostgreSQL und gelten sofort.</p></div></div><div class="panel-body"><div class="field-grid">
@@ -1784,6 +1798,7 @@
           <label class="field-label">Modell<input class="field-input" data-admin-field="ollamaModel" value="${escapeHtml(status.runtimeConfig.model)}" /></label>
           <label class="field-label checkbox-label"><input type="checkbox" data-admin-field="ollamaEnabled"${status.runtimeConfig.enabled ? " checked" : ""} /> Lokale KI aktivieren</label>
         </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-runtime">KI-Konfiguration speichern</button></div></div></article>
+        <article class="panel admin-wide"><div class="panel-header"><div><h2 class="panel-title">KI-Automatik – Änderungen je Monat</h2><p class="panel-copy">Protokolliert automatisch erkannte Fixkosten, Kreditraten und Kategorien. Die neuesten Änderungen stehen zuerst.</p></div></div><div class="panel-body ai-change-list">${automationRows}</div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Zugangsdaten ändern</h2><p class="panel-copy">Neue Werte ersetzen die jeweilige Secret-Datei. Der bisherige Wert wird nie angezeigt.</p></div></div><div class="panel-body"><div class="field-grid">
           <label class="field-label">Neues Admin-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="dashboardPassword" placeholder="Leer lassen, um es nicht zu ändern" /></label>
           <label class="field-label">Gmail-App-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="gmailAppPassword" placeholder="Nur bei Änderung eintragen" /></label>
