@@ -1307,7 +1307,7 @@
       other: `<article class="panel month-table-panel month-tile" data-month-tile="other">
         ${tileHeader("other", "Weitere Ausgaben", "Neueste Ausgaben zuerst, weitere per Scrollen.", '<div class="expense-actions"><button class="button" data-action="scan-receipt">📷 Quittung</button><button class="button button-soft" data-action="add-manual-expense">+ Ausgabe</button><button class="button button-soft n26-expense-import" data-action="import-n26-expenses">↻ Durch N26 ersetzen</button></div>')}
         ${monthBulkToolbar("month-other", "expense")}
-        <div class="table-scroll month-table-scroll" tabindex="0" aria-label="Weitere Ausgaben, vertikal scrollbar"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-other", model.other.length)}</th><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Plan</th><th>Ist</th><th>Status</th></tr></thead><tbody>${otherRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="6">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.otherPlan)}</td></tr></tfoot></table></div>
+        <div class="table-scroll month-table-scroll" tabindex="0" aria-label="Weitere Ausgaben, vertikal scrollbar"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-other", model.other.length)}</th><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Plan</th><th>Ist</th><th>Status</th></tr></thead><tbody>${otherRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.otherPlan)}</td><td class="number-cell" data-label="Ist">${money(summary.otherActual)}</td><td aria-label="Status"></td></tr></tfoot></table></div>
       </article>`,
       categories: `<article class="panel month-tile" data-month-tile="categories">
         ${tileHeader("categories", "Kosten nach Kategorie", "Geplante Fixkosten und weitere Ausgaben dieses Monats.")}
@@ -1786,6 +1786,10 @@
     const row = (label, value) => `<div class="admin-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
     const testResult = (name) => ui.adminTests[name] ? `<p class="panel-copy" style="margin:12px 0 0">${escapeHtml(ui.adminTests[name])}</p>` : "";
     const automationEntries = Array.isArray(status.automation?.entries) ? status.automation.entries : [];
+    const automationRuntime = status.automation?.runtime || {};
+    const automationStatus = automationRuntime.running ? "Läuft gerade"
+      : automationRuntime.lastError ? `Fehler: ${automationRuntime.lastError}`
+        : automationRuntime.lastRunAt ? `Letzter Lauf: ${bankingDate(automationRuntime.lastRunAt)}` : "Noch nicht ausgeführt";
     const automationRows = automationEntries.length ? automationEntries.slice(0, 80).map((entry) => {
       const confidence = Number.isFinite(Number(entry.confidence)) ? ` · ${Math.round(Number(entry.confidence) * 100)} % sicher` : "";
       const amount = Number.isFinite(Number(entry.amount)) ? ` · ${money(entry.amount)}` : "";
@@ -1798,7 +1802,7 @@
           <label class="field-label">Modell<input class="field-input" data-admin-field="ollamaModel" value="${escapeHtml(status.runtimeConfig.model)}" /></label>
           <label class="field-label checkbox-label"><input type="checkbox" data-admin-field="ollamaEnabled"${status.runtimeConfig.enabled ? " checked" : ""} /> Lokale KI aktivieren</label>
         </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-runtime">KI-Konfiguration speichern</button></div></div></article>
-        <article class="panel admin-wide"><div class="panel-header"><div><h2 class="panel-title">KI-Automatik – Änderungen je Monat</h2><p class="panel-copy">Protokolliert automatisch erkannte Fixkosten, Kreditraten und Kategorien. Die neuesten Änderungen stehen zuerst.</p></div></div><div class="panel-body ai-change-list">${automationRows}</div></article>
+        <article class="panel admin-wide"><div class="panel-header"><div><h2 class="panel-title">KI-Automatik – Änderungen je Monat</h2><p class="panel-copy">${escapeHtml(automationStatus)} · Automatische Wiederholung alle 15 Minuten.</p></div><button class="button button-soft" data-action="run-admin-automation">Jetzt prüfen</button></div><div class="panel-body ai-change-list">${automationRows}</div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Zugangsdaten ändern</h2><p class="panel-copy">Neue Werte ersetzen die jeweilige Secret-Datei. Der bisherige Wert wird nie angezeigt.</p></div></div><div class="panel-body"><div class="field-grid">
           <label class="field-label">Neues Admin-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="dashboardPassword" placeholder="Leer lassen, um es nicht zu ändern" /></label>
           <label class="field-label">Gmail-App-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="gmailAppPassword" placeholder="Nur bei Änderung eintragen" /></label>
@@ -2213,6 +2217,16 @@
       const result = await response.json();
       if (!response.ok) showToast(result.error || "Zugangsdaten konnten nicht gespeichert werden.");
       else { root.querySelectorAll("[data-admin-secret]").forEach((field) => { field.value = ""; }); await loadAdminStatus(); renderShell(); showToast("Zugangsdaten gespeichert. Bitte Dashboard jetzt neu starten."); }
+    } else if (action === "run-admin-automation") {
+      try {
+        showToast("KI-Automatik wird ausgeführt …");
+        const response = await fetch("/api/admin/automation/run", { method: "POST" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "KI-Automatik fehlgeschlagen.");
+        await Promise.all([loadData().then((next) => { data = next; }), loadAdminStatus()]);
+        renderShell();
+        showToast(`${Number(result.cleanup || 0)} Duplikate verschoben, ${Number(result.classification?.updated || 0)} KI-Änderungen.`);
+      } catch (error) { showToast(error.message || "KI-Automatik fehlgeschlagen."); }
     } else if (action === "test-admin-service") {
       const service = button.dataset.service;
       button.disabled = true;

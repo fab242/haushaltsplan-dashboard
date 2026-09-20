@@ -244,13 +244,22 @@ export class PostgresDashboardDatabase {
       await client.query("BEGIN");
       const state = await client.query("SELECT data, schema_version FROM haushaltsplan_state WHERE id = 1 FOR UPDATE");
       const result = cleanupN26FixedCostDuplicates(state.rows[0]?.data);
+      const loggedData = appendAutomationEvents(result.data, result.matches.map((match) => ({
+        month: match.month,
+        action: match.kind === "loan" ? "loan-paid" : "fixed-cost-paid",
+        title: `${match.name || (match.kind === "loan" ? "Kreditrate" : "Fixkosten")} als bezahlt markiert`,
+        detail: "Bereits importierte N26-Ausgabe automatisch aus „Weitere Ausgaben“ verschoben.",
+        transactionId: match.transactionId,
+        source: "bank-rule",
+        confidence: 1,
+      })));
       const schemaUpgrade = Number(state.rows[0]?.schema_version || 0) < SCHEMA_VERSION;
       if (result.cleaned || schemaUpgrade) {
         await client.query(`
           UPDATE haushaltsplan_state
           SET data = $1::jsonb, schema_version = $2, updated_at = CURRENT_TIMESTAMP
           WHERE id = 1
-        `, [JSON.stringify(result.data), SCHEMA_VERSION]);
+        `, [JSON.stringify(loggedData), SCHEMA_VERSION]);
         await client.query(`
           INSERT INTO haushaltsplan_meta (key, value) VALUES ('n26_fixed_cost_duplicate_cleanup', $1)
           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
@@ -258,7 +267,7 @@ export class PostgresDashboardDatabase {
       }
       await client.query("COMMIT");
       if (result.cleaned) console.log(`${result.cleaned} vorhandene N26-Fixkosten-/Kreditratenduplikate aus „Weitere Ausgaben“ bereinigt.`);
-      return result;
+      return { ...result, data: loggedData };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;

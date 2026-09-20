@@ -83,11 +83,28 @@ const runtimeDefaults = { ollamaEnabled: OLLAMA_ENABLED, ollamaBaseUrl: OLLAMA_B
 let runtimeConfig = { ...runtimeDefaults, ...(await database.getRuntimeConfig()) };
 const activeOllamaConfig = () => ({ enabled: Boolean(runtimeConfig.ollamaEnabled), baseUrl: String(runtimeConfig.ollamaBaseUrl || OLLAMA_BASE_URL).replace(/\/+$/, ""), model: String(runtimeConfig.ollamaModel || OLLAMA_MODEL).trim() });
 const gmailImporter = new GmailInvoiceImporter(database);
+let automationRuntime = { running: false, lastRunAt: null, lastError: "", reason: "", result: null };
+
+async function runBackgroundAutomation(reason = "scheduled") {
+  if (automationRuntime.running) return { running: true, ...(automationRuntime.result || {}) };
+  automationRuntime = { ...automationRuntime, running: true, reason, lastError: "" };
+  try {
+    const cleanup = await database.cleanupN26FixedCostDuplicates();
+    const classification = await autoClassifyN26Expenses();
+    const result = { cleanup: cleanup.cleaned || 0, classification };
+    automationRuntime = { running: false, lastRunAt: new Date().toISOString(), lastError: classification.error || "", reason, result };
+    return result;
+  } catch (error) {
+    automationRuntime = { ...automationRuntime, running: false, lastRunAt: new Date().toISOString(), lastError: error.message || "Automatik fehlgeschlagen." };
+    throw error;
+  }
+}
 const enableBanking = new EnableBankingConnector(database, () => {}, {
   afterSync: async () => {
     const accounts = await database.syncPlanningAccountsFromBanking();
     const result = await database.reconcileN26FixedCosts();
-    const classification = await autoClassifyN26Expenses();
+    const automation = await runBackgroundAutomation("banking-sync");
+    const classification = automation.classification || {};
     return { ...result, categorization: classification, classification, accountsSynced: accounts.synced, accountsChanged: accounts.changed };
   },
 });
@@ -507,7 +524,10 @@ async function handleRequest(request, response) {
     return;
   }
   if (pathname === "/api/admin/status" && request.method === "GET") {
-    sendJson(response, 200, { ...adminStatusPayload(await database.status()), automation: await database.automationSummary({ limit: 300 }) }); return;
+    sendJson(response, 200, { ...adminStatusPayload(await database.status()), automation: { ...(await database.automationSummary({ limit: 300 })), runtime: automationRuntime } }); return;
+  }
+  if (pathname === "/api/admin/automation/run" && request.method === "POST") {
+    sendJson(response, 200, await runBackgroundAutomation("manual-admin")); return;
   }
   if (pathname === "/api/admin/runtime-config" && request.method === "PUT") {
     try { runtimeConfig = sanitizeRuntimeConfig(await readRequestJson(request)); await database.setRuntimeConfig(runtimeConfig); sendJson(response, 200, { saved: true, runtimeConfig: activeOllamaConfig() }); }
@@ -942,6 +962,14 @@ server.listen(PORT, HOST, () => {
     }), 5_000);
     initialAutomation.unref?.();
   }
+  const firstClassification = setTimeout(() => runBackgroundAutomation("startup").catch((error) => {
+    console.error("Initiale KI-Automatik fehlgeschlagen:", error);
+  }), 15_000);
+  firstClassification.unref?.();
+  const classificationTimer = setInterval(() => runBackgroundAutomation("scheduled").catch((error) => {
+    console.error("Regelmäßige KI-Automatik fehlgeschlagen:", error);
+  }), 15 * 60_000);
+  classificationTimer.unref?.();
   if (gmailImporter.status().enabled) console.log(`Gmail-Rechnungsimport aktiv: ${gmailImporter.status().sourceLabel}`);
 });
 

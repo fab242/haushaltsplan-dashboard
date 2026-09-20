@@ -179,3 +179,13 @@ test("KI-Automatik läuft im Hintergrund, protokolliert Änderungen und bereinig
   assert.match(app, /classifiedOtherActual/);
   assert.match(styles, /\.ai-change-list/);
 });
+
+test("Weitere Ausgaben zeigen Plan- und Ist-Gesamtsumme und KI-Automatik ist erneut ausführbar", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  assert.match(app, /data-label="Ist">\$\{money\(summary\.otherActual\)\}/);
+  assert.match(app, /data-action="run-admin-automation"/);
+  assert.match(app, /\/api\/admin\/automation\/run/);
+  assert.match(server, /15 \* 60_000/);
+  assert.match(server, /runBackgroundAutomation\("startup"\)/);
+});
