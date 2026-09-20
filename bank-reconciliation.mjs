@@ -627,6 +627,13 @@ function n26MerchantKey(transaction) {
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+function expenseClassificationId(expense, monthKey) {
+  const bankingId = String(expense?.bankingTransactionId || "").trim();
+  if (bankingId) return bankingId;
+  const expenseId = String(expense?.id || "").trim();
+  return expenseId ? `manual-expense:${monthKey}:${expenseId}` : "";
+}
+
 export function inferN26ExpenseCategory(data, transaction) {
   const merchant = n26MerchantKey(transaction);
   const categories = new Set((data.categories || []).map((category) => String(category)));
@@ -676,13 +683,11 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
       bankMatch: String(loan.bankMatch || "").slice(0, 200),
     }));
     for (const expense of month?.manualExpenses || []) {
-      const pendingClassification = expense.categorySource === "pending-ai"
-        || (!expense.categorySource && String(expense.category || "Sonstiges") === "Sonstiges");
-      if (!/^n26$/i.test(String(expense.bankingProvider || ""))
-        || !expense.bankingTransactionId
-        || !pendingClassification) continue;
+      const pendingClassification = String(expense.category || "Sonstiges") === "Sonstiges";
+      const classificationId = expenseClassificationId(expense, monthKey);
+      if (!classificationId || !pendingClassification) continue;
       items.push({
-        transactionId: String(expense.bankingTransactionId),
+        transactionId: classificationId,
         month: monthKey,
         date: String(expense.date || ""),
         name: String(expense.name || "").slice(0, 120),
@@ -713,13 +718,11 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
     if (!period || !Array.isArray(month.manualExpenses)) continue;
     const kept = [];
     for (const expense of month.manualExpenses) {
-      const transactionId = String(expense.bankingTransactionId || "");
+      const transactionId = expenseClassificationId(expense, monthKey);
       const assignment = normalized.get(transactionId);
       const aiSource = ["openai", "ollama"].includes(String(assignment?.provider || "")) ? String(assignment.provider) : "ollama";
-      const pendingClassification = expense.categorySource === "pending-ai"
-        || (!expense.categorySource && String(expense.category || "Sonstiges") === "Sonstiges");
-      if (!assignment || !/^n26$/i.test(String(expense.bankingProvider || ""))
-        || !pendingClassification) {
+      const pendingClassification = String(expense.category || "Sonstiges") === "Sonstiges";
+      if (!assignment || !pendingClassification) {
         kept.push(expense);
         continue;
       }
@@ -739,8 +742,9 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
             actual: Math.abs(Number(expense.actual ?? expense.amount) || 0),
             status: "Bezahlt",
             paymentDate: String(expense.date || ""),
-            bankingProvider: "N26",
-            bankingTransactionId: transactionId,
+            bankingProvider: String(expense.bankingProvider || "Manuell"),
+            bankingTransactionId: String(expense.bankingTransactionId || ""),
+            ...(expense.bankingTransactionId ? {} : { sourceExpenseId: String(expense.id || "") }),
             bankingAccount: String(expense.bankingAccount || fixedCost.account || ""),
             bankingCounterparty: String(expense.bankingCounterparty || expense.name || ""),
             bankingMatchedAt: classifiedAt,
@@ -773,8 +777,9 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
             actual: Math.abs(Number(expense.actual ?? expense.amount) || 0),
             status: "Bezahlt",
             paymentDate: String(expense.date || ""),
-            bankingProvider: "N26",
-            bankingTransactionId: transactionId,
+            bankingProvider: String(expense.bankingProvider || "Manuell"),
+            bankingTransactionId: String(expense.bankingTransactionId || ""),
+            ...(expense.bankingTransactionId ? {} : { sourceExpenseId: String(expense.id || "") }),
             bankingAccount: String(expense.bankingAccount || loan.account || ""),
             bankingCounterparty: String(expense.bankingCounterparty || expense.name || ""),
             bankingMatchedAt: classifiedAt,
@@ -959,9 +964,10 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
     if (!period || !Array.isArray(month.manualExpenses)) continue;
     const kept = [];
     for (const expense of month.manualExpenses) {
-      const isN26Import = /^n26$/i.test(String(expense.bankingProvider || ""))
-        && String(expense.bankingTransactionId || "");
-      if (!isN26Import) {
+      const sourceId = expenseClassificationId(expense, monthKey);
+      const isPaidExpense = String(expense.status || "").toLowerCase() === "bezahlt"
+        || Boolean(expense.bankingTransactionId);
+      if (!sourceId || !isPaidExpense) {
         kept.push(expense);
         continue;
       }
@@ -971,13 +977,19 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
         remittance: expense.note,
         amount: -(Number(expense.actual ?? expense.amount) || 0),
       };
-      const candidates = (data.fixedCosts || []).filter((fixedCost) => {
+      const strongCandidates = (data.fixedCosts || []).filter((fixedCost) => {
         if (!isFixedCostDue(fixedCost, Number(period[1]), Number(period[2]))) return false;
+        const record = month?.actuals?.fixed?.[fixedCost.id] || {};
+        const sameBankingTransaction = expense.bankingTransactionId
+          && String(record.bankingTransactionId || "") === String(expense.bankingTransactionId);
+        if ((record.status === "Bezahlt" || record.paymentDate || record.bankingTransactionId) && !sameBankingTransaction) return false;
         const fixedNameText = text(fixedCost.name);
         const directNameMatch = fixedNameText.length >= 6
           && (expenseNameText.includes(fixedNameText) || fixedNameText.includes(expenseNameText));
         return directNameMatch || textMatches(fixedCost, transaction);
       });
+      const exactAmountCandidates = strongCandidates.filter((fixedCost) => cents(fixedCost.amount) === cents(expense.actual ?? expense.amount));
+      const candidates = exactAmountCandidates.length === 1 ? exactAmountCandidates : strongCandidates;
       if (candidates.length !== 1) {
         kept.push(expense);
         continue;
@@ -991,18 +1003,20 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
         actual: Math.abs(Number(expense.actual ?? expense.amount) || 0),
         status: "Bezahlt",
         paymentDate: String(expense.date || ""),
-        bankingProvider: "N26",
-        bankingTransactionId: String(expense.bankingTransactionId),
+        bankingProvider: String(expense.bankingProvider || "Manuell"),
+        bankingTransactionId: String(expense.bankingTransactionId || ""),
+        ...(expense.bankingTransactionId ? {} : { sourceExpenseId: String(expense.id || "") }),
         bankingAccount: String(expense.bankingAccount || fixedCost.account || ""),
         bankingCounterparty: String(expense.name || ""),
         bankingMatchedAt: cleanedAt,
+        bankingMatchSource: "master-data",
       };
       matches.push({
         kind: "fixed",
         month: monthKey,
         fixedCostId: fixedCost.id,
         name: fixedCost.name,
-        transactionId: String(expense.bankingTransactionId),
+        transactionId: sourceId,
       });
       continue;
     }
@@ -1012,9 +1026,10 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
     if (!Array.isArray(month.manualExpenses)) continue;
     const kept = [];
     for (const expense of month.manualExpenses) {
-      const isN26Import = /^n26$/i.test(String(expense.bankingProvider || ""))
-        && String(expense.bankingTransactionId || "");
-      if (!isN26Import) {
+      const sourceId = expenseClassificationId(expense, monthKey);
+      const isPaidExpense = String(expense.status || "").toLowerCase() === "bezahlt"
+        || Boolean(expense.bankingTransactionId);
+      if (!sourceId || !isPaidExpense) {
         kept.push(expense);
         continue;
       }
@@ -1033,26 +1048,34 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
         continue;
       }
       const loan = candidates[0];
+      const existing = month?.actuals?.loans?.[loan.id] || {};
+      const sameBankingTransaction = expense.bankingTransactionId
+        && String(existing.bankingTransactionId || "") === String(expense.bankingTransactionId);
+      if ((existing.status === "Bezahlt" || existing.paymentDate || existing.bankingTransactionId) && !sameBankingTransaction) {
+        kept.push(expense);
+        continue;
+      }
       month.actuals ||= {};
       month.actuals.loans ||= {};
-      const existing = month.actuals.loans[loan.id] || {};
       month.actuals.loans[loan.id] = {
         ...existing,
         actual: Math.abs(Number(expense.actual ?? expense.amount) || 0),
         status: "Bezahlt",
         paymentDate: String(expense.date || ""),
-        bankingProvider: "N26",
-        bankingTransactionId: String(expense.bankingTransactionId),
+        bankingProvider: String(expense.bankingProvider || "Manuell"),
+        bankingTransactionId: String(expense.bankingTransactionId || ""),
+        ...(expense.bankingTransactionId ? {} : { sourceExpenseId: String(expense.id || "") }),
         bankingAccount: String(expense.bankingAccount || ""),
         bankingCounterparty: String(expense.name || ""),
         bankingMatchedAt: cleanedAt,
+        bankingMatchSource: "master-data",
       };
       matches.push({
         kind: "loan",
         month: monthKey,
         loanId: loan.id,
         name: loan.name,
-        transactionId: String(expense.bankingTransactionId),
+        transactionId: sourceId,
       });
     }
     month.manualExpenses = kept;

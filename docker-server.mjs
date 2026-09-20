@@ -395,6 +395,20 @@ async function completeWithAi(prompt, options = {}) {
   throw error;
 }
 
+function parseAiJsonOutput(value) {
+  const cleaned = String(value || "").replace(/^```(?:json)?\s*|\s*```$/gi, "").trim();
+  try { return JSON.parse(cleaned); }
+  catch {
+    const objectStart = cleaned.indexOf("{");
+    const objectEnd = cleaned.lastIndexOf("}");
+    if (objectStart >= 0 && objectEnd > objectStart) return JSON.parse(cleaned.slice(objectStart, objectEnd + 1));
+    const arrayStart = cleaned.indexOf("[");
+    const arrayEnd = cleaned.lastIndexOf("]");
+    if (arrayStart >= 0 && arrayEnd > arrayStart) return JSON.parse(cleaned.slice(arrayStart, arrayEnd + 1));
+    throw new Error("Die KI-Antwort enthält keine gültige Kategorisierung.");
+  }
+}
+
 async function autoClassifyN26Expenses() {
   if (!selectedAiProviders().length) return { updated: 0, skipped: "disabled" };
   const total = { updated: 0, categorized: 0, fixedMatched: 0, loanMatched: 0, considered: 0, passes: 0, events: [] };
@@ -416,7 +430,7 @@ async function autoClassifyN26Expenses() {
         `Ausgaben: ${JSON.stringify(batch.items)}`,
       ].join("\n");
       const completion = await completeWithAi(prompt, { json: true, timeoutMs: 180_000 });
-      const parsed = JSON.parse(completion.text.replace(/^```(?:json)?\s*|\s*```$/gi, "").trim());
+      const parsed = parseAiJsonOutput(completion.text);
       const allowedIds = new Set(batch.items.map((item) => item.transactionId));
       const allowedCategories = new Set(batch.categories);
       const itemsById = new Map(batch.items.map((item) => [item.transactionId, item]));

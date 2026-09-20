@@ -5,6 +5,16 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.97] - 2026-09-20
+
+### Behoben
+
+- Bezahlte Positionen unter „Weitere Ausgaben“ werden auch ohne vollständige N26-Metadaten automatisch verarbeitet.
+- Der Stammdatenabgleich erkennt Fixkosten und Kreditraten vor dem KI-Lauf und verschiebt eindeutige Treffer als bezahlt in den richtigen Bereich.
+- Mehrere Fixkosten mit gleichem Empfänger werden zusätzlich anhand ihres Betrags eindeutig unterschieden.
+- Alle verbleibenden Positionen der Kategorie „Sonstiges“ werden der KI erneut zur Kategorisierung anhand der Stammdatenkategorien vorgelegt; ein alter interner Quellenstatus blockiert die Prüfung nicht mehr.
+- JSON-Antworten von ChatGPT und Ollama werden auch mit zusätzlichem Antworttext robust ausgewertet.
+
 ## [1.3.96] - 2026-09-20
 
 ### Hinzugefügt

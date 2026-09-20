@@ -535,6 +535,7 @@ test("bereits importierter Rundfunkbeitrag wird rückwirkend zu den Fixkosten ve
     bankingAccount: "Haushaltskonto",
     bankingCounterparty: "Rundfunk ARD, ZDF, DRadio",
     bankingMatchedAt: "2026-08-21T08:00:00.000Z",
+    bankingMatchSource: "master-data",
   });
 });
 
@@ -745,4 +746,42 @@ test("KI verschiebt eine eindeutige Kreditrate aus Weitere Ausgaben und protokol
   assert.equal(result.data.months["2026-09"].actuals.loans.card.actual, 217.63);
   assert.equal(result.data.aiAutomationLog[0].action, "loan-paid");
   assert.equal(result.data.aiAutomationLog[0].month, "2026-09");
+});
+
+test("bezahlte weitere Ausgabe ohne N26-Kennung wird anhand Betrag und Stammdaten als Fixkosten erkannt", () => {
+  const data = household();
+  data.fixedCosts = [
+    { id: "support-a", name: "Unterhalt Beispiel", amount: 585.5, frequency: "monthly" },
+    { id: "support-b", name: "Unterhalt Beispiel", amount: 706.5, frequency: "monthly" },
+  ];
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} }, manualIncome: [],
+    manualExpenses: [{ id: "manual-support", date: "2026-09-01", name: "Beispiel Empfaenger", note: "Unterhalt Beispiel", amount: 706.5, actual: 706.5, category: "Sonstiges", status: "Bezahlt" }],
+    notes: "",
+  };
+  const result = cleanupN26FixedCostDuplicates(data, "2026-09-20T14:00:00.000Z");
+  assert.equal(result.cleaned, 1);
+  assert.equal(result.data.months["2026-09"].manualExpenses.length, 0);
+  assert.equal(result.data.months["2026-09"].actuals.fixed["support-b"].actual, 706.5);
+  assert.equal(result.data.months["2026-09"].actuals.fixed["support-b"].status, "Bezahlt");
+  assert.equal(result.data.months["2026-09"].actuals.fixed["support-b"].sourceExpenseId, "manual-support");
+});
+
+test("KI kategorisiert auch sonstige Ausgaben ohne N26-Metadaten", () => {
+  const data = household();
+  data.categories = ["Familie", "Einkauf", "Sonstiges"];
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} }, manualIncome: [],
+    manualExpenses: [{ id: "manual-shop", date: "2026-09-02", name: "Beispiel Markt", amount: 42, actual: 42, category: "Sonstiges", categorySource: "merchant-rule", status: "Bezahlt" }],
+    notes: "",
+  };
+  const batch = n26ExpenseClassificationBatch(data);
+  assert.equal(batch.items.length, 1);
+  assert.equal(batch.items[0].transactionId, "manual-expense:2026-09:manual-shop");
+  const result = applyN26ExpenseClassifications(data, [{
+    transactionId: batch.items[0].transactionId, kind: "category", category: "Einkauf", confidence: 0.91, provider: "openai",
+  }]);
+  assert.equal(result.categorized, 1);
+  assert.equal(result.data.months["2026-09"].manualExpenses[0].category, "Einkauf");
+  assert.equal(result.data.months["2026-09"].manualExpenses[0].categorySource, "openai");
 });

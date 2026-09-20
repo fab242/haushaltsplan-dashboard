@@ -248,7 +248,7 @@ export class PostgresDashboardDatabase {
         month: match.month,
         action: match.kind === "loan" ? "loan-paid" : "fixed-cost-paid",
         title: `${match.name || (match.kind === "loan" ? "Kreditrate" : "Fixkosten")} als bezahlt markiert`,
-        detail: "Bereits importierte N26-Ausgabe automatisch aus „Weitere Ausgaben“ verschoben.",
+        detail: "Bezahlte Ausgabe anhand der Stammdaten automatisch aus „Weitere Ausgaben“ verschoben.",
         transactionId: match.transactionId,
         source: "bank-rule",
         confidence: 1,
@@ -266,7 +266,7 @@ export class PostgresDashboardDatabase {
         `, [JSON.stringify({ cleaned: result.cleaned, matches: result.matches, cleanedAt: result.data.updatedAt || new Date().toISOString() })]);
       }
       await client.query("COMMIT");
-      if (result.cleaned) console.log(`${result.cleaned} vorhandene N26-Fixkosten-/Kreditratenduplikate aus „Weitere Ausgaben“ bereinigt.`);
+      if (result.cleaned) console.log(`${result.cleaned} vorhandene Fixkosten-/Kreditratenduplikate aus „Weitere Ausgaben“ bereinigt.`);
       return { ...result, data: loggedData };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
