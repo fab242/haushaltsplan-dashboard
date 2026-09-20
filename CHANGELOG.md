@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.93] - 2026-09-20
+
+### Sicherheit
+
+- Personenbezogene Empfängernamen wurden aus den neuen Regressionstests entfernt und durch vollständig synthetische Beispieldaten ersetzt.
+
 ## [1.3.92] - 2026-09-20
 
 ### Geändert
