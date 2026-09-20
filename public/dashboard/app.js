@@ -1208,8 +1208,21 @@
         name: item.name,
         plan: Number(item.plan || 0),
         actual: Number(item.actual || 0),
-        paid: Boolean(item.paymentDate),
+        paid: Boolean(item.paymentDate) || item.status === "Bezahlt",
         paymentDate: item.paymentDate || "",
+      })),
+      fixedCosts: model.fixed.map((item) => ({
+        name: item.name,
+        plan: Number(item.plan || 0),
+        actual: Number(item.actual || 0),
+        paid: Boolean(item.paymentDate) || item.status === "Bezahlt",
+        paymentDate: item.paymentDate || "",
+      })),
+      unclearExpenses: model.other.filter((item) => item.categorySource === "pending-ai"
+        || (!item.categorySource && String(item.category || "Sonstiges") === "Sonstiges")).map((item) => ({
+        date: item.date || "",
+        name: item.name,
+        amount: Number(item.actual ?? item.amount ?? 0),
       })),
     };
   }
@@ -2331,10 +2344,13 @@
         await loadN26Budget();
         data = ensureDataShape(await loadData());
         const matched = Number(result.reconciliation?.matched || 0);
+        const aiFixed = Number(result.reconciliation?.classification?.fixedMatched || 0);
+        const categorized = Number(result.reconciliation?.classification?.categorized || 0);
+        const automationNote = `${aiFixed ? ` ${aiFixed} weitere Fixkosten durch die lokale KI erkannt.` : ""}${categorized ? ` ${categorized} Ausgaben kategorisiert.` : ""}`;
         const cached = (result.results || []).some((item) => item.cached);
         showToast(cached
-          ? `Abrufsperre aktiv – gespeicherte Umsätze wurden weiterverwendet.${matched ? ` ${matched} Einträge automatisch abgeglichen.` : ""}`
-          : `${result.inserted || 0} neue Umsätze gespeichert.${matched ? ` ${matched} Einnahmen/Fixkosten/Kreditraten automatisch abgeglichen.` : ""}`);
+          ? `Abrufsperre aktiv – gespeicherte Umsätze wurden weiterverwendet.${matched ? ` ${matched} Einträge automatisch abgeglichen.` : ""}${automationNote}`
+          : `${result.inserted || 0} neue Umsätze gespeichert.${matched ? ` ${matched} Einnahmen/Fixkosten/Kreditraten automatisch abgeglichen.` : ""}${automationNote}`);
       } catch (error) { showToast(error.message || "Bankkonten konnten nicht aktualisiert werden."); }
       renderShell();
     } else if (action === "show-unassigned-n26") {
@@ -2404,8 +2420,10 @@
         data = ensureDataShape(await loadData());
         const currentKey = monthKey(ui.month);
         const matched = (result.reconciliation?.matches || []).filter((match) => match.month === currentKey).length;
-        showToast(matched
-          ? `${matched} Einnahmen/Fixkosten/Kreditraten für ${MONTHS[ui.month]} wurden automatisch abgeglichen.`
+        const aiFixed = Number(result.reconciliation?.classification?.fixedMatched || 0);
+        const categorized = Number(result.reconciliation?.classification?.categorized || 0);
+        showToast(matched || aiFixed || categorized
+          ? `${matched + aiFixed} Einnahmen/Fixkosten/Kreditraten für ${MONTHS[ui.month]} wurden automatisch abgeglichen.${categorized ? ` ${categorized} weitere Ausgaben kategorisiert.` : ""}`
           : `N26-Abgleich für ${MONTHS[ui.month]} abgeschlossen – keine neue eindeutige Zuordnung.`);
       } catch (error) {
         showToast(error.message || "N26-Abgleich konnte nicht ausgeführt werden.");
@@ -2430,7 +2448,7 @@
         data = ensureDataShape(await loadData());
         selection("month-other").clear();
         renderShell();
-        showToast(`${result.removed} alte Einträge gelöscht, ${result.imported} N26-Ausgaben übernommen; ${result.excludedFixedCosts} Fixkosten, ${result.excludedLoanPayments || 0} Kreditraten und ${result.excludedInternalTransfers || 0} interne Umbuchungen ausgeschlossen.${result.cachedBankData ? " Gespeicherte N26-Daten verwendet, weil der Bankabruf momentan begrenzt ist." : ""}`);
+        showToast(`${result.removed} alte Einträge gelöscht, ${result.imported} N26-Ausgaben übernommen; ${result.excludedFixedCosts} Fixkosten, ${result.excludedLoanPayments || 0} Kreditraten und ${result.excludedInternalTransfers || 0} interne Umbuchungen ausgeschlossen.${result.classification?.fixedMatched ? ` ${result.classification.fixedMatched} weitere Fixkosten durch die lokale KI erkannt.` : ""}${result.classification?.categorized ? ` ${result.classification.categorized} Ausgaben kategorisiert.` : ""}${result.cachedBankData ? " Gespeicherte N26-Daten verwendet, weil der Bankabruf momentan begrenzt ist." : ""}`);
       } catch (error) {
         showToast(error.message || "N26-Ausgaben konnten nicht übernommen werden.");
         renderShell();

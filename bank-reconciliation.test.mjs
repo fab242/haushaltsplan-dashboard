@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanupN26FixedCostDuplicates, importUnmatchedN26Income, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments, replaceMonthExpensesWithN26 } from "./bank-reconciliation.mjs";
+import { applyN26ExpenseClassifications, cleanupN26FixedCostDuplicates, importUnmatchedN26Income, n26ExpenseClassificationBatch, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments, replaceMonthExpensesWithN26 } from "./bank-reconciliation.mjs";
 
 function household() {
   return {
@@ -445,6 +445,8 @@ test("August-Ausgaben werden durch N26-Abgänge ersetzt und Fixkostenumsätze au
     bankingProvider: "N26",
     bankingTransactionId: "shop",
     bankingAccount: "Haushaltskonto",
+    bankingCounterparty: "Drogerie",
+    categorySource: "pending-ai",
     importedAt: "2026-08-20T21:00:00.000Z",
   });
 });
@@ -649,4 +651,74 @@ test("falsch automatisch als bezahlt markierte Teilrate wird wieder geöffnet", 
   assert.equal(result.matched, 0);
   assert.equal(result.clearedInvalidMatches, 1);
   assert.equal(result.data.months["2026-09"].actuals.loans["amazon-visa"], undefined);
+});
+
+test("KI-Prüfung erhält nur offene Fixkosten und Kategorien aus den Stammdaten", () => {
+  const data = household();
+  data.categories = ["Wohnen", "Familie", "Sonstiges"];
+  data.fixedCosts = [
+    { id: "support", name: "Unterhalt", category: "Familie", account: "Hauptkonto", amount: 706.5, frequency: "monthly", bankMatch: "Janin Herz" },
+    { id: "rent", name: "Miete", category: "Wohnen", account: "Haushaltskonto", amount: 655, frequency: "monthly" },
+  ];
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: { rent: { status: "Bezahlt", paymentDate: "2026-09-01" } }, loans: {}, oneOffExpenses: {} },
+    manualIncome: [],
+    manualExpenses: [{
+      id: "n26-expense-support", date: "2026-09-01", name: "Janin Herz", note: "Unterhalt September",
+      amount: 706.5, actual: 706.5, category: "Sonstiges",
+      bankingProvider: "N26", bankingTransactionId: "support-payment", bankingAccount: "Hauptkonto",
+    }],
+    notes: "",
+  };
+  const batch = n26ExpenseClassificationBatch(data);
+  assert.deepEqual(batch.categories, ["Wohnen", "Familie"]);
+  assert.equal(batch.items.length, 1);
+  assert.deepEqual(batch.items[0].fixedCosts.map((item) => item.id), ["support"]);
+  assert.equal(batch.items[0].fixedCosts[0].bankMatch, "Janin Herz");
+});
+
+test("eindeutige KI-Zuordnung verschiebt eine laufende Ausgabe zu den Fixkosten", () => {
+  const data = household();
+  data.categories = ["Familie", "Sonstiges"];
+  data.fixedCosts = [{ id: "support", name: "Unterhalt", category: "Familie", account: "Hauptkonto", amount: 650, frequency: "monthly" }];
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} }, manualIncome: [],
+    manualExpenses: [{
+      id: "n26-expense-support", date: "2026-09-01", name: "Janin Herz", actual: 706.5,
+      amount: 706.5, category: "Sonstiges", categorySource: "pending-ai", bankingProvider: "N26",
+      bankingTransactionId: "support-payment", bankingAccount: "Hauptkonto", bankingCounterparty: "Janin Herz",
+    }], notes: "",
+  };
+  const result = applyN26ExpenseClassifications(data, [{
+    transactionId: "support-payment", kind: "fixed_cost", fixedCostId: "support", confidence: 0.94,
+  }], "2026-09-20T12:00:00.000Z");
+  assert.equal(result.fixedMatched, 1);
+  assert.equal(result.data.months["2026-09"].manualExpenses.length, 0);
+  assert.deepEqual(result.data.months["2026-09"].actuals.fixed.support, {
+    actual: 706.5, status: "Bezahlt", paymentDate: "2026-09-01", bankingProvider: "N26",
+    bankingTransactionId: "support-payment", bankingAccount: "Hauptkonto", bankingCounterparty: "Janin Herz",
+    bankingMatchedAt: "2026-09-20T12:00:00.000Z", bankingMatchSource: "ollama", bankingMatchConfidence: 0.94,
+  });
+});
+
+test("unklare Fixkostenzuordnung bleibt offen und sonstige Ausgabe wird in eine Stammdatenkategorie eingeordnet", () => {
+  const data = household();
+  data.categories = ["Einkauf", "Sonstiges"];
+  data.fixedCosts = [{ id: "support", name: "Unterhalt", amount: 700, frequency: "monthly" }];
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} }, manualIncome: [],
+    manualExpenses: [
+      { id: "a", date: "2026-09-01", name: "Janin Herz", actual: 706.5, category: "Sonstiges", categorySource: "pending-ai", bankingProvider: "N26", bankingTransactionId: "a" },
+      { id: "b", date: "2026-09-02", name: "Supermarkt", actual: 42, category: "Sonstiges", categorySource: "pending-ai", bankingProvider: "N26", bankingTransactionId: "b" },
+    ], notes: "",
+  };
+  const result = applyN26ExpenseClassifications(data, [
+    { transactionId: "a", kind: "fixed_cost", fixedCostId: "support", confidence: 0.61 },
+    { transactionId: "b", kind: "category", category: "Einkauf", confidence: 0.88 },
+  ]);
+  assert.equal(result.fixedMatched, 0);
+  assert.equal(result.categorized, 1);
+  assert.equal(result.data.months["2026-09"].manualExpenses[0].categorySource, "pending-ai");
+  assert.equal(result.data.months["2026-09"].manualExpenses[1].category, "Einkauf");
+  assert.equal(result.data.months["2026-09"].manualExpenses[1].categorySource, "ollama");
 });

@@ -616,6 +616,117 @@ export function inferN26ExpenseCategory(data, transaction) {
   return { category: "Sonstiges", source: "pending-ai" };
 }
 
+export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
+  const data = structuredClone(source);
+  const categories = (data.categories || []).map(String).filter((category) => category && category !== "Sonstiges");
+  const maximum = Math.max(1, Math.min(200, Number(limit) || 80));
+  const items = [];
+  for (const [monthKey, month] of Object.entries(data.months || {})) {
+    const period = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(monthKey);
+    if (!period) continue;
+    const fixedCosts = (data.fixedCosts || []).filter((fixedCost) => {
+      if (!isFixedCostDue(fixedCost, Number(period[1]), Number(period[2]))) return false;
+      const record = month?.actuals?.fixed?.[fixedCost.id] || {};
+      return !record.bankingTransactionId && !record.paymentDate && record.status !== "Bezahlt";
+    }).map((fixedCost) => ({
+      id: String(fixedCost.id),
+      name: String(fixedCost.name || "Fixkosten").slice(0, 120),
+      category: String(fixedCost.category || "Sonstiges").slice(0, 80),
+      account: String(fixedCost.account || "").slice(0, 80),
+      plannedAmount: Number(fixedCost.amount || 0),
+      bankMatch: String(fixedCost.bankMatch || "").slice(0, 200),
+    }));
+    for (const expense of month?.manualExpenses || []) {
+      const pendingClassification = expense.categorySource === "pending-ai"
+        || (!expense.categorySource && String(expense.category || "Sonstiges") === "Sonstiges");
+      if (!/^n26$/i.test(String(expense.bankingProvider || ""))
+        || !expense.bankingTransactionId
+        || !pendingClassification) continue;
+      items.push({
+        transactionId: String(expense.bankingTransactionId),
+        month: monthKey,
+        date: String(expense.date || ""),
+        name: String(expense.name || "").slice(0, 120),
+        note: String(expense.note || "").slice(0, 300),
+        account: String(expense.bankingAccount || "").slice(0, 80),
+        amount: Number(expense.actual ?? expense.amount ?? 0),
+        fixedCosts,
+      });
+      if (items.length >= maximum) return { categories, items };
+    }
+  }
+  return { categories, items };
+}
+
+export function applyN26ExpenseClassifications(source, assignments, classifiedAt = new Date().toISOString()) {
+  const data = structuredClone(source);
+  const normalized = new Map((assignments || []).map((assignment) => [String(assignment?.transactionId || ""), assignment]));
+  const categories = new Set((data.categories || []).map(String));
+  const claimedFixedCosts = new Set();
+  let categorized = 0;
+  let fixedMatched = 0;
+
+  for (const [monthKey, month] of Object.entries(data.months || {})) {
+    const period = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(monthKey);
+    if (!period || !Array.isArray(month.manualExpenses)) continue;
+    const kept = [];
+    for (const expense of month.manualExpenses) {
+      const transactionId = String(expense.bankingTransactionId || "");
+      const assignment = normalized.get(transactionId);
+      const pendingClassification = expense.categorySource === "pending-ai"
+        || (!expense.categorySource && String(expense.category || "Sonstiges") === "Sonstiges");
+      if (!assignment || !/^n26$/i.test(String(expense.bankingProvider || ""))
+        || !pendingClassification) {
+        kept.push(expense);
+        continue;
+      }
+
+      if (String(assignment.kind || "") === "fixed_cost" && Number(assignment.confidence) >= 0.8) {
+        const fixedCostId = String(assignment.fixedCostId || "");
+        const fixedCost = (data.fixedCosts || []).find((candidate) => String(candidate.id) === fixedCostId);
+        const record = month?.actuals?.fixed?.[fixedCostId] || {};
+        const claimKey = `${monthKey}:${fixedCostId}`;
+        if (fixedCost && isFixedCostDue(fixedCost, Number(period[1]), Number(period[2]))
+          && !record.bankingTransactionId && !record.paymentDate && record.status !== "Bezahlt"
+          && !claimedFixedCosts.has(claimKey)) {
+          month.actuals ||= {};
+          month.actuals.fixed ||= {};
+          month.actuals.fixed[fixedCostId] = {
+            ...record,
+            actual: Math.abs(Number(expense.actual ?? expense.amount) || 0),
+            status: "Bezahlt",
+            paymentDate: String(expense.date || ""),
+            bankingProvider: "N26",
+            bankingTransactionId: transactionId,
+            bankingAccount: String(expense.bankingAccount || fixedCost.account || ""),
+            bankingCounterparty: String(expense.bankingCounterparty || expense.name || ""),
+            bankingMatchedAt: classifiedAt,
+            bankingMatchSource: "ollama",
+            bankingMatchConfidence: Math.max(0, Math.min(1, Number(assignment.confidence) || 0)),
+          };
+          claimedFixedCosts.add(claimKey);
+          fixedMatched += 1;
+          continue;
+        }
+      }
+
+      const category = String(assignment.category || "");
+      if (String(assignment.kind || "") === "category" && Number(assignment.confidence) >= 0.6
+        && categories.has(category) && category !== "Sonstiges") {
+        expense.category = category;
+        expense.categorySource = "ollama";
+        expense.categoryConfidence = Math.max(0, Math.min(1, Number(assignment.confidence) || 0));
+        expense.categoryUpdatedAt = classifiedAt;
+        categorized += 1;
+      }
+      kept.push(expense);
+    }
+    month.manualExpenses = kept;
+  }
+  if (categorized || fixedMatched) data.updatedAt = classifiedAt;
+  return { data, updated: categorized + fixedMatched, categorized, fixedMatched };
+}
+
 export function importUnmatchedN26Expenses(source, transactions, importedAt = new Date().toISOString()) {
   const data = structuredClone(source);
   const planYear = Number(data.settings?.planYear);
@@ -707,22 +818,31 @@ export function replaceMonthExpensesWithN26(source, transactions, { year, month,
   const target = ensureMonth(data, monthKey);
   const existingCategories = new Map(target.manualExpenses
     .filter((expense) => expense.bankingProvider === "N26" && expense.bankingTransactionId)
-    .map((expense) => [String(expense.bankingTransactionId), expense.category]));
+    .map((expense) => [String(expense.bankingTransactionId), {
+      category: String(expense.category || "Sonstiges"),
+      source: String(expense.categorySource || ""),
+    }]));
   const removed = target.manualExpenses.length;
-  target.manualExpenses = importedTransactions.map((transaction) => ({
-    id: `n26-expense-${transaction.external_id}`,
-    date: transactionDate(transaction),
-    name: expenseName(transaction),
-    category: existingCategories.get(String(transaction.external_id)) || "Sonstiges",
-    amount: Math.abs(Number(transaction.amount)),
-    actual: Math.abs(Number(transaction.amount)),
-    status: "Bezahlt",
-    note: String(transaction.remittance || "").trim().slice(0, 500),
-    bankingProvider: "N26",
-    bankingTransactionId: String(transaction.external_id),
-    bankingAccount: String(transaction.account_name || ""),
-    importedAt,
-  }));
+  target.manualExpenses = importedTransactions.map((transaction) => {
+    const existingCategory = existingCategories.get(String(transaction.external_id));
+    const category = existingCategory?.category || "Sonstiges";
+    return ({
+      id: `n26-expense-${transaction.external_id}`,
+      date: transactionDate(transaction),
+      name: expenseName(transaction),
+      category,
+      amount: Math.abs(Number(transaction.amount)),
+      actual: Math.abs(Number(transaction.amount)),
+      status: "Bezahlt",
+      note: String(transaction.remittance || "").trim().slice(0, 500),
+      bankingProvider: "N26",
+      bankingTransactionId: String(transaction.external_id),
+      bankingAccount: String(transaction.account_name || ""),
+      bankingCounterparty: String(transaction.counterparty || ""),
+      categorySource: category !== "Sonstiges" ? (existingCategory?.source || "merchant-history") : "pending-ai",
+      importedAt,
+    });
+  });
   if (!Array.isArray(data.categories)) data.categories = [];
   if (!data.categories.includes("Sonstiges")) data.categories.push("Sonstiges");
   data.updatedAt = importedAt;

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import pg from "pg";
 import { DashboardDatabase as SQLiteDashboardDatabase, validateDashboardData } from "./database.mjs";
-import { cleanupN26FixedCostDuplicates, importUnmatchedN26Expenses, importUnmatchedN26Income, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments, replaceMonthExpensesWithN26 } from "./bank-reconciliation.mjs";
+import { applyN26ExpenseClassifications, cleanupN26FixedCostDuplicates, importUnmatchedN26Expenses, importUnmatchedN26Income, n26ExpenseClassificationBatch, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments, replaceMonthExpensesWithN26 } from "./bank-reconciliation.mjs";
 import { mergePlanningAccounts } from "./bank-account-sync.mjs";
 import { migrateFixedCostSchedules } from "./fixed-cost-schedule.mjs";
 import { migrateIncomeBankMatches, migrateLoanBankMatches } from "./loan-bank-match.mjs";
@@ -350,62 +350,25 @@ export class PostgresDashboardDatabase {
   }
 
   async listN26CategorizationCandidates({ limit = 80 } = {}) {
-    const data = await this.read();
-    const categories = (data.categories || []).map(String).filter((category) => category && category !== "Sonstiges");
-    const items = [];
-    for (const [month, value] of Object.entries(data.months || {})) {
-      for (const expense of value?.manualExpenses || []) {
-        if (!/^n26$/i.test(String(expense.bankingProvider || ""))
-          || !expense.bankingTransactionId
-          || expense.categorySource !== "pending-ai") continue;
-        items.push({
-          transactionId: String(expense.bankingTransactionId),
-          month,
-          date: String(expense.date || ""),
-          name: String(expense.name || "").slice(0, 120),
-          note: String(expense.note || "").slice(0, 300),
-          amount: Number(expense.actual ?? expense.amount ?? 0),
-        });
-        if (items.length >= Math.max(1, Math.min(200, Number(limit) || 80))) return { categories, items };
-      }
-    }
-    return { categories, items };
+    return n26ExpenseClassificationBatch(await this.read(), { limit });
   }
 
   async applyN26ExpenseCategories(assignments, categorizedAt = new Date().toISOString()) {
-    const normalized = new Map((assignments || []).map((assignment) => [String(assignment.transactionId || ""), assignment]));
-    if (!normalized.size) return { updated: 0 };
+    if (!Array.isArray(assignments) || !assignments.length) return { updated: 0, categorized: 0, fixedMatched: 0 };
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
       const state = await client.query("SELECT data FROM haushaltsplan_state WHERE id = 1 FOR UPDATE");
-      const data = state.rows[0]?.data;
-      const categories = new Set((data.categories || []).map(String));
-      let updated = 0;
-      for (const month of Object.values(data.months || {})) {
-        for (const expense of month?.manualExpenses || []) {
-          const assignment = normalized.get(String(expense.bankingTransactionId || ""));
-          const category = String(assignment?.category || "");
-          if (!assignment || !/^n26$/i.test(String(expense.bankingProvider || ""))
-            || expense.categorySource !== "pending-ai"
-            || !categories.has(category) || category === "Sonstiges") continue;
-          expense.category = category;
-          expense.categorySource = "ollama";
-          expense.categoryConfidence = Math.max(0, Math.min(1, Number(assignment.confidence) || 0));
-          expense.categoryUpdatedAt = categorizedAt;
-          updated += 1;
-        }
-      }
-      if (updated) {
-        data.updatedAt = categorizedAt;
+      const result = applyN26ExpenseClassifications(state.rows[0]?.data, assignments, categorizedAt);
+      if (result.updated) {
         await client.query(`
           UPDATE haushaltsplan_state
           SET data = $1::jsonb, schema_version = $2, updated_at = CURRENT_TIMESTAMP
           WHERE id = 1
-        `, [JSON.stringify(data), SCHEMA_VERSION]);
+        `, [JSON.stringify(result.data), SCHEMA_VERSION]);
       }
       await client.query("COMMIT");
-      return { updated };
+      return { updated: result.updated, categorized: result.categorized, fixedMatched: result.fixedMatched };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;

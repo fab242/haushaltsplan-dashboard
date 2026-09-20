@@ -157,3 +157,13 @@ test("Neurendern erhält vertikale und horizontale Listenpositionen", () => {
   assert.match(styles, /\.data-table th[\s\S]*background:\s*#e8edf2/);
   assert.match(styles, /background-clip:\s*padding-box/);
 });
+
+test("KI-Analyse berücksichtigt bestätigte Fixkosten und zeigt nur unklare Ausgaben", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  assert.match(app, /fixedCosts: model\.fixed\.map/);
+  assert.match(app, /unclearExpenses: model\.other\.filter/);
+  assert.match(server, /Behandle Fixkosten mit paid=true ebenfalls als bestätigt eingezogen und erledigt/);
+  assert.match(server, /kind=fixed_cost und fixedCostId aus fixedCosts/);
+  assert.match(server, /Erfinde weder Fixkosten-IDs noch Kategorien/);
+});

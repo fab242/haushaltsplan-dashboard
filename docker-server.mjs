@@ -87,8 +87,8 @@ const enableBanking = new EnableBankingConnector(database, () => {}, {
   afterSync: async () => {
     const accounts = await database.syncPlanningAccountsFromBanking();
     const result = await database.reconcileN26FixedCosts();
-    const categorization = await autoCategorizeN26Expenses();
-    return { ...result, categorization, accountsSynced: accounts.synced, accountsChanged: accounts.changed };
+    const classification = await autoClassifyN26Expenses();
+    return { ...result, categorization: classification, classification, accountsSynced: accounts.synced, accountsChanged: accounts.changed };
   },
 });
 
@@ -229,6 +229,18 @@ function cleanOllamaAnalysisPayload(payload) {
     paid: entry?.paid === true,
     paymentDate: /^20\d{2}-\d{2}-\d{2}$/.test(String(entry?.paymentDate || "")) ? String(entry.paymentDate) : "",
   })) : [];
+  const fixedCosts = Array.isArray(payload?.fixedCosts) ? payload.fixedCosts.slice(0, 40).map((entry) => ({
+    name: String(entry?.name || "Fixkosten").slice(0, 80),
+    plan: analysisNumber(entry?.plan),
+    actual: analysisNumber(entry?.actual),
+    paid: entry?.paid === true,
+    paymentDate: /^20\d{2}-\d{2}-\d{2}$/.test(String(entry?.paymentDate || "")) ? String(entry.paymentDate) : "",
+  })) : [];
+  const unclearExpenses = Array.isArray(payload?.unclearExpenses) ? payload.unclearExpenses.slice(0, 40).map((entry) => ({
+    date: /^20\d{2}-\d{2}-\d{2}$/.test(String(entry?.date || "")) ? String(entry.date) : "",
+    name: String(entry?.name || "Ausgabe").slice(0, 120),
+    amount: analysisNumber(entry?.amount),
+  })) : [];
   return {
     period,
     totals: {
@@ -240,6 +252,8 @@ function cleanOllamaAnalysisPayload(payload) {
     forecast: { income: analysisNumber(forecast.income), expenses: analysisNumber(forecast.expenses), balance: analysisNumber(forecast.balance) },
     categories,
     loans,
+    fixedCosts,
+    unclearExpenses,
   };
 }
 
@@ -287,16 +301,20 @@ async function runOllamaAnalysis(payload) {
   return String(result.response).trim().slice(0, 12000);
 }
 
-async function autoCategorizeN26Expenses() {
+async function autoClassifyN26Expenses() {
   const ollamaConfig = activeOllamaConfig();
   if (!ollamaConfig.enabled) return { updated: 0, skipped: "disabled" };
   const batch = await database.listN26CategorizationCandidates({ limit: 80 });
-  if (!batch.items.length || !batch.categories.length) return { updated: 0, skipped: "empty" };
+  if (!batch.items.length) return { updated: 0, skipped: "empty" };
   const prompt = [
-    "Ordne deutsche Bankausgaben jeweils genau einer erlaubten Haushaltskategorie zu.",
+    "Prüfe deutsche Bankausgaben zuerst gegen die je Buchung angebotenen, noch offenen Fixkosten aus den Stammdaten.",
     "Antworte ausschließlich als JSON-Objekt mit dem Feld assignments.",
-    "Jeder Eintrag: transactionId, category, confidence zwischen 0 und 1.",
-    "Nutze ausschließlich Kategorien aus der erlaubten Liste. Erfinde keine Kategorien.",
+    "Jeder Eintrag hat transactionId, kind und confidence zwischen 0 und 1.",
+    "Bei einem eindeutigen wiederkehrenden Fixkostentreffer: kind=fixed_cost und fixedCostId aus fixedCosts.",
+    "Markiere Fixkosten nur bei klarer inhaltlicher Übereinstimmung von Empfänger oder Buchungstext; ein ähnlicher Betrag allein genügt nicht.",
+    "Bei mehreren plausiblen Fixkosten oder sonstiger Unsicherheit niemals fixed_cost wählen.",
+    "Alle übrigen Ausgaben: kind=category und category aus der erlaubten Liste.",
+    "Erfinde weder Fixkosten-IDs noch Kategorien.",
     `Erlaubte Kategorien: ${JSON.stringify(batch.categories)}`,
     `Ausgaben: ${JSON.stringify(batch.items)}`,
   ].join("\n");
@@ -319,13 +337,21 @@ async function autoCategorizeN26Expenses() {
     const parsed = JSON.parse(String(result.response).replace(/^```(?:json)?\s*|\s*```$/gi, "").trim());
     const allowedIds = new Set(batch.items.map((item) => item.transactionId));
     const allowedCategories = new Set(batch.categories);
-    const assignments = (Array.isArray(parsed) ? parsed : parsed.assignments || []).filter((assignment) =>
-      allowedIds.has(String(assignment?.transactionId || ""))
-      && allowedCategories.has(String(assignment?.category || ""))
-      && Number(assignment?.confidence) >= 0.6);
+    const itemsById = new Map(batch.items.map((item) => [item.transactionId, item]));
+    const assignments = (Array.isArray(parsed) ? parsed : parsed.assignments || []).filter((assignment) => {
+      const transactionId = String(assignment?.transactionId || "");
+      if (!allowedIds.has(transactionId)) return false;
+      if (String(assignment?.kind || "") === "fixed_cost") {
+        return Number(assignment?.confidence) >= 0.8
+          && (itemsById.get(transactionId)?.fixedCosts || []).some((fixedCost) => fixedCost.id === String(assignment?.fixedCostId || ""));
+      }
+      return String(assignment?.kind || "") === "category"
+        && allowedCategories.has(String(assignment?.category || ""))
+        && Number(assignment?.confidence) >= 0.6;
+    });
     return { ...(await database.applyN26ExpenseCategories(assignments)), considered: batch.items.length };
   } catch (error) {
-    console.warn(`Automatische Ausgabenkategorisierung übersprungen: ${error.message}`);
+    console.warn(`Automatische Fixkosten-/Ausgabenklassifizierung übersprungen: ${error.message}`);
     return { updated: 0, error: error.message || "Kategorisierung fehlgeschlagen." };
   }
 }
@@ -550,6 +576,8 @@ async function handleRequest(request, response) {
         "Nenne nur Beobachtungen und unverbindliche Vorschläge. Erfinde keine Daten.",
         "Behandle Kreditraten mit paid=true als bestätigt eingezogen und erledigt. Führe sie weder als fehlend noch als Unklarheit auf.",
         "Dokumentiere bei Krediten ausschließlich echte Unklarheiten, also Einträge mit paid=false oder widersprüchlichen Istwerten.",
+        "Behandle Fixkosten mit paid=true ebenfalls als bestätigt eingezogen und erledigt. Führe sie weder als fehlend noch als Unklarheit auf.",
+        "Dokumentiere bei Fixkosten nur offene Einträge mit paid=false und unter unclearExpenses nur noch nicht eindeutig klassifizierte Ausgaben.",
         "Du darfst keine Buchungen ändern, keine Überweisungen empfehlen und keine Entscheidungen treffen.",
         "Die folgenden Daten enthalten nur aggregierte Monatswerte und Kategorien:",
         JSON.stringify(payload),
@@ -688,10 +716,12 @@ async function handleRequest(request, response) {
       return;
     }
     const imported = await database.replaceMonthExpensesFromN26({ year, month });
+    const classification = await autoClassifyN26Expenses();
     void 0;
     sendJson(response, 200, {
       sync,
       ...imported,
+      classification,
       cachedBankData: Boolean(n26Result?.cached) || rateLimited,
       warning: rateLimited
         ? "Enable Banking begrenzt gerade neue Abrufe. Für diesen Import wurden die bereits in PostgreSQL gespeicherten N26-Umsätze verwendet."

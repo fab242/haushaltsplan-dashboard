@@ -5,6 +5,19 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.91] - 2026-09-20
+
+### Geändert
+
+- Neue und bereits vorhandene nicht zugeordnete N26-Ausgaben werden lokal durch Ollama zuerst gegen die im betreffenden Monat offenen Fixkosten aus den Stammdaten geprüft.
+- Eindeutige Fixkostentreffer werden mit tatsächlichem Betrag und Buchungsdatum als bezahlt markiert und aus „Weitere Ausgaben“ entfernt.
+- Übrige Ausgaben werden ausschließlich Kategorien zugeordnet, die in den Stammdaten hinterlegt sind.
+- Die Monatsanalyse erhält den Zahlungsstatus der Fixkosten und dokumentiert bestätigte Zahlungen nicht mehr als Auffälligkeit; nur offene Fixkosten und noch unklare Ausgaben werden genannt.
+
+### Sicherheit
+
+- Eine Fixkostenzuordnung benötigt mindestens 80 Prozent KI-Konfidenz und eine eindeutige Stammdaten-ID. Ein ähnlicher Betrag allein genügt nicht; unklare Zuordnungen bleiben zur Kontrolle bestehen.
+
 ## [1.3.90] - 2026-09-20
 
 ### Geändert
