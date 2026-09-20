@@ -70,6 +70,7 @@
     masterSectionState: loadMasterSectionState(),
     unassignedN26Transactions: null,
     ollamaAnalysis: null,
+    ollamaAnalysisEditing: false,
     admin: null,
     adminTests: {},
   };
@@ -264,6 +265,7 @@
     candidate.settings.serverAddress ||= window.location.hostname;
     candidate.settings.serverPort ||= 7777;
     candidate.settings.n26CategoryRules = candidate.settings.n26CategoryRules && typeof candidate.settings.n26CategoryRules === "object" && !Array.isArray(candidate.settings.n26CategoryRules) ? candidate.settings.n26CategoryRules : {};
+    candidate.aiAnalyses = candidate.aiAnalyses && typeof candidate.aiAnalyses === "object" && !Array.isArray(candidate.aiAnalyses) ? candidate.aiAnalyses : {};
     const carryoverBaseline = candidate.settings.carryoverBaseline;
     if (!carryoverBaseline
       || !/^(20\\d{2})-(0[1-9]|1[0-2])$/.test(String(carryoverBaseline.period || ""))
@@ -1202,6 +1204,13 @@
       },
       forecast: { income: forecast.income, expenses: forecast.expenses, balance: forecast.balance },
       categories: [...categoryTotals.values()].sort((left, right) => right.plan - left.plan),
+      loans: model.loans.map((item) => ({
+        name: item.name,
+        plan: Number(item.plan || 0),
+        actual: Number(item.actual || 0),
+        paid: Boolean(item.paymentDate),
+        paymentDate: item.paymentDate || "",
+      })),
     };
   }
 
@@ -1369,7 +1378,21 @@
         totalNote: n26PeriodAvailable ? "Inklusive aller N26-Unterkonten" : "N26 inklusive Unterkonten",
       })}
     </section>
-    ${ui.ollamaAnalysis?.period === selectedPeriod.key ? `<section class="panel local-ai-analysis" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">Lokale KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(ui.ollamaAnalysis.model || "Ollama")} aus aggregierten Monatswerten. Es werden keine Daten geändert.</p></div><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div><div class="panel-body">${ui.ollamaAnalysis.loading ? '<p class="ai-analysis-loading">Analyse wird lokal erstellt …</p>' : `<div class="ai-analysis-result">${renderAiMarkdown(ui.ollamaAnalysis.analysis || ui.ollamaAnalysis.error || "Keine Analyse verfügbar.")}</div>`}</div></section>` : ""}
+    ${(() => {
+      const savedAnalysis = data.aiAnalyses?.[selectedPeriod.key];
+      const analysis = ui.ollamaAnalysis?.period === selectedPeriod.key ? ui.ollamaAnalysis : savedAnalysis;
+      if (!analysis) return "";
+      const text = analysis.analysis || analysis.error || "Keine Analyse verfügbar.";
+      const actions = analysis.loading ? "" : ui.ollamaAnalysisEditing
+        ? '<div class="button-row"><button class="button" data-action="save-ollama-analysis">Änderungen speichern</button><button class="button button-soft" data-action="cancel-edit-ollama-analysis">Abbrechen</button></div>'
+        : '<div class="button-row"><button class="button button-soft" data-action="edit-ollama-analysis">Analyse bearbeiten</button><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div>';
+      const content = analysis.loading
+        ? '<p class="ai-analysis-loading">Analyse wird lokal erstellt …</p>'
+        : ui.ollamaAnalysisEditing
+          ? `<textarea class="ai-analysis-editor" data-ai-analysis-editor aria-label="KI-Analyse bearbeiten">${escapeHtml(text)}</textarea>`
+          : `<div class="ai-analysis-result">${renderAiMarkdown(text)}</div>`;
+      return `<section class="panel local-ai-analysis" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">Lokale KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(analysis.model || "Ollama")} aus geprüften Monatswerten. Bestätigte Zahlungen gelten als erledigt; nur Unklarheiten werden hervorgehoben.</p></div>${actions}</div><div class="panel-body">${content}</div></section>`;
+    })()}
     ${unassignedN26Panel(ui.unassignedN26Transactions)}
     <section class="month-grid-layout">${tileMarkup}</section>`;
   }
@@ -2188,6 +2211,7 @@
       toggleCollapsiblePanel(button.closest(".panel"));
     } else if (action === "analyze-month-ai") {
       const period = monthKey(ui.month);
+      ui.ollamaAnalysisEditing = false;
       ui.ollamaAnalysis = { period, loading: true, analysis: "", model: "gemma4:e4b" };
       renderShell();
       showToast("Lokale KI startet die Analyse …");
@@ -2228,14 +2252,38 @@
           }
         }
         ui.ollamaAnalysis = { period, loading: false, analysis, model };
+        data.aiAnalyses[period] = { period, analysis, model, updatedAt: new Date().toISOString() };
+        queueSave();
         showToast("Lokale KI-Analyse ist fertig.");
       } catch (error) {
         ui.ollamaAnalysis = { period, loading: false, error: error.message || "Lokale KI-Analyse fehlgeschlagen.", model: "Ollama" };
         showToast(ui.ollamaAnalysis.error);
       }
       renderShell();
+    } else if (action === "edit-ollama-analysis") {
+      ui.ollamaAnalysisEditing = true;
+      renderShell();
+    } else if (action === "cancel-edit-ollama-analysis") {
+      ui.ollamaAnalysisEditing = false;
+      renderShell();
+    } else if (action === "save-ollama-analysis") {
+      const period = monthKey(ui.month);
+      const editor = root.querySelector("[data-ai-analysis-editor]");
+      const analysis = String(editor?.value || "").trim();
+      if (!analysis) {
+        showToast("Die Analyse darf nicht leer sein.");
+      } else {
+        const current = ui.ollamaAnalysis?.period === period ? ui.ollamaAnalysis : data.aiAnalyses?.[period] || {};
+        data.aiAnalyses[period] = { period, analysis, model: current.model || "Ollama", updatedAt: new Date().toISOString(), edited: true };
+        ui.ollamaAnalysis = { ...data.aiAnalyses[period], loading: false };
+        ui.ollamaAnalysisEditing = false;
+        queueSave();
+        renderShell();
+        showToast("Analyse gespeichert.");
+      }
     } else if (action === "close-ollama-analysis") {
       ui.ollamaAnalysis = null;
+      ui.ollamaAnalysisEditing = false;
       renderShell();
     } else if (action === "scan-receipt") {
       root.querySelector("[data-receipt-input]")?.click();
