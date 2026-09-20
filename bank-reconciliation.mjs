@@ -132,7 +132,7 @@ function applyMatch(data, monthKey, item, transaction, matchedAt) {
   };
 }
 
-function existingUsedTransactionIds(data, { includeIncome = true, includeManualIncome = true } = {}) {
+function existingUsedTransactionIds(data, { includeIncome = true, includeManualIncome = true, includeManualExpenses = true } = {}) {
   const used = new Set();
   for (const month of Object.values(data.months || {})) {
     for (const section of ["fixed", "loans", ...(includeIncome ? ["income"] : [])]) {
@@ -142,6 +142,11 @@ function existingUsedTransactionIds(data, { includeIncome = true, includeManualI
     }
     if (includeManualIncome) {
       for (const item of month?.manualIncome || []) {
+        if (item?.bankingTransactionId) used.add(String(item.bankingTransactionId));
+      }
+    }
+    if (includeManualExpenses) {
+      for (const item of month?.manualExpenses || []) {
         if (item?.bankingTransactionId) used.add(String(item.bankingTransactionId));
       }
     }
@@ -267,7 +272,6 @@ export function reconcileN26Income(source, transactions, matchedAt = new Date().
 
 export function reconcileN26FixedCosts(source, transactions, matchedAt = new Date().toISOString()) {
   const data = structuredClone(source);
-  const clearedInvalidMatches = clearInvalidAutoMatchedLoanPayments(data);
   const planYear = Number(data.settings?.planYear);
   const usedTransactionIds = existingUsedTransactionIds(data);
   const eligible = (transactions || []).filter((transaction) => isEligibleTransaction(transaction, planYear, usedTransactionIds));
@@ -338,6 +342,17 @@ function loanCandidates(data, transaction) {
   if (accountCandidates.length === 1) return accountCandidates;
   if (amountCandidates.length === 1) return amountCandidates;
 
+  // Ein ausdrücklich hinterlegter Buchungstext ist auch bei wechselnden
+  // Monatsraten eindeutig. Das betrifft z. B. easybank und Amazon Visa.
+  const explicitVariableCandidates = loans.filter((loan) => {
+    if (!String(loan.bankMatch || "").trim() || !configuredTextMatches(loan, transaction)) return false;
+    // Eine gewöhnliche Zahlung an Amazon Visa ist keine Kartenabrechnung.
+    // Nur der ausgewiesene Abrechnungslauf darf die Monatsrate schließen.
+    if (/\bamazon\s+visa\b/i.test(String(loan.name || ""))) return isVariableCreditCardStatement(transaction);
+    return true;
+  });
+  if (explicitVariableCandidates.length === 1) return explicitVariableCandidates;
+
   // Kreditkartenabrechnungen haben häufig einen variablen Monatsbetrag.
   // Sie werden nur mit einem ausdrücklich hinterlegten Banktext abgeglichen,
   // nicht über den bloßen Kreditnamen.
@@ -353,14 +368,18 @@ function loanCandidates(data, transaction) {
   return variableCandidates.length === 1 ? variableCandidates : [];
 }
 
-function clearInvalidAutoMatchedLoanPayments(data) {
+function clearInvalidAutoMatchedLoanPayments(data, transactions = []) {
   let cleared = 0;
   const loansById = new Map((data.loans || []).map((loan) => [loan.id, loan]));
+  const transactionsById = new Map((transactions || []).map((transaction) => [String(transaction.external_id || ""), transaction]));
   for (const month of Object.values(data.months || {})) {
     for (const [loanId, record] of Object.entries(month?.actuals?.loans || {})) {
       const loan = loansById.get(loanId);
       const automaticallyMatched = record?.bankingProvider === "N26" && record?.bankingTransactionId;
       if (!automaticallyMatched || !loan || cents(record.actual) === cents(loan.amount)) continue;
+      const transaction = transactionsById.get(String(record.bankingTransactionId));
+      const candidates = transaction ? loanCandidates(data, transaction) : [];
+      if (candidates.length === 1 && candidates[0].id === loanId) continue;
       delete month.actuals.loans[loanId];
       cleared += 1;
     }
@@ -370,7 +389,7 @@ function clearInvalidAutoMatchedLoanPayments(data) {
 
 export function reconcileN26LoanPayments(source, transactions, matchedAt = new Date().toISOString()) {
   const data = structuredClone(source);
-  const clearedInvalidMatches = clearInvalidAutoMatchedLoanPayments(data);
+  const clearedInvalidMatches = clearInvalidAutoMatchedLoanPayments(data, transactions);
   const planYear = Number(data.settings?.planYear);
   const usedTransactionIds = existingUsedTransactionIds(data);
   const eligible = (transactions || []).filter((transaction) => isEligibleTransaction(transaction, planYear, usedTransactionIds));
@@ -559,6 +578,68 @@ export function importUnmatchedN26Income(source, transactions, importedAt = new 
   }
   if (matches.length || removedInternalIncome || mergedDuplicateIncome) data.updatedAt = importedAt;
   return { data, imported: matches.filter((match) => match.kind === "manualIncome").length, matched: matches.length, matches, removedInternalIncome, mergedDuplicateIncome };
+}
+
+function n26MerchantKey(transaction) {
+  return String(transaction?.counterparty || transaction?.name || transaction?.remittance || "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/\b(gmbh|ag|se|sarl|ltd|inc|deutschland|niederlassung)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export function inferN26ExpenseCategory(data, transaction) {
+  const merchant = n26MerchantKey(transaction);
+  const categories = new Set((data.categories || []).map((category) => String(category)));
+  const configured = String(data.settings?.n26CategoryRules?.[merchant] || "");
+  if (configured && categories.has(configured)) return { category: configured, source: "merchant-rule" };
+
+  for (const month of Object.values(data.months || {})) {
+    for (const expense of month?.manualExpenses || []) {
+      const category = String(expense.category || "");
+      if (category && category !== "Sonstiges" && categories.has(category)
+        && n26MerchantKey(expense) === merchant) {
+        return { category, source: "merchant-history" };
+      }
+    }
+  }
+  return { category: "Sonstiges", source: "pending-ai" };
+}
+
+export function importUnmatchedN26Expenses(source, transactions, importedAt = new Date().toISOString()) {
+  const data = structuredClone(source);
+  const planYear = Number(data.settings?.planYear);
+  const usedTransactionIds = existingUsedTransactionIds(data);
+  const internalTransferTransactionIds = internalN26TransferIds(transactions);
+  const matches = [];
+  for (const transaction of transactions || []) {
+    if (!isEligibleTransaction(transaction, planYear, usedTransactionIds)) continue;
+    const externalId = String(transaction.external_id || "");
+    if (internalTransferTransactionIds.has(externalId)) continue;
+    const monthKey = transactionDate(transaction).slice(0, 7);
+    const month = ensureMonth(data, monthKey);
+    const inferred = inferN26ExpenseCategory(data, transaction);
+    month.manualExpenses.push({
+      id: `n26-expense-${externalId}`,
+      date: transactionDate(transaction),
+      name: expenseName(transaction),
+      category: inferred.category,
+      amount: Math.abs(Number(transaction.amount)),
+      actual: Math.abs(Number(transaction.amount)),
+      status: "Bezahlt",
+      note: String(transaction.remittance || "").trim().slice(0, 500),
+      excludeFromPlan: true,
+      bankingProvider: "N26",
+      bankingTransactionId: externalId,
+      bankingAccount: String(transaction.account_name || ""),
+      bankingCounterparty: String(transaction.counterparty || ""),
+      categorySource: inferred.source,
+      importedAt,
+    });
+    usedTransactionIds.add(externalId);
+    matches.push({ kind: "manualExpense", month: monthKey, name: expenseName(transaction), amount: Math.abs(Number(transaction.amount)), transactionId: externalId });
+  }
+  if (matches.length) data.updatedAt = importedAt;
+  return { data, imported: matches.length, matches };
 }
 
 function fixedCostTextExclusionIds(data, transactions, targetYear, monthKey) {

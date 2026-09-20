@@ -5,6 +5,20 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.89] - 2026-09-19
+
+### Geändert
+
+- Easybank- und Amazon-Visa-Abbuchungen werden auch bei variablen Monatsbeträgen zuverlässig als bezahlte Kreditraten erkannt.
+- Neue N26-Ausgaben werden nach dem Bankabgleich automatisch und ohne Doppelbuchungen übernommen; bekannte Händlerregeln werden sofort angewendet und unbekannte Ausgaben lokal durch Ollama kategorisiert.
+- Regelmäßige Einnahmen werden weiterhin anhand des Buchungstexts trotz schwankender Beträge erkannt; Einnahmen mit Verfügbarkeit im Folgemonat werden dem folgenden Budgetmonat zugeordnet.
+- Die lokale KI-Analyse rendert Überschriften, Listen und Hervorhebungen kontrastreich statt Markdown-Steuerzeichen anzuzeigen.
+
+### Behoben
+
+- Gültige variable Kreditkartenabrechnungen werden bei späteren Abgleichen nicht mehr fälschlich wieder auf „offen“ gesetzt.
+- Gewöhnliche Teilzahlungen an Amazon Visa werden nicht mit der monatlichen Kartenabrechnung verwechselt.
+
 ## [1.3.13] - 2026-08-26
 
 ### Geändert

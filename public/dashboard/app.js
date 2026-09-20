@@ -81,6 +81,46 @@
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
 
+  function renderAiMarkdown(value) {
+    const lines = String(value || "")
+      .replace(/\\([#*_`-])/g, "$1")
+      .split(/\r?\n/);
+    const inline = (line) => escapeHtml(line)
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>");
+    const output = [];
+    let inList = false;
+    const closeList = () => {
+      if (inList) output.push("</ul>");
+      inList = false;
+    };
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        closeList();
+        continue;
+      }
+      const heading = /^(#{1,3})\s+(.+)$/.exec(line);
+      if (heading) {
+        closeList();
+        const level = Math.min(4, heading[1].length + 1);
+        output.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+        continue;
+      }
+      const listItem = /^(?:[-*]|\d+\.)\s+(.+)$/.exec(line);
+      if (listItem) {
+        if (!inList) output.push("<ul>");
+        inList = true;
+        output.push(`<li>${inline(listItem[1])}</li>`);
+        continue;
+      }
+      closeList();
+      output.push(`<p>${inline(line)}</p>`);
+    }
+    closeList();
+    return output.join("");
+  }
+
   const num = (value) => {
     if (value === "" || value === null || value === undefined) return null;
     const parsed = Number(value);
@@ -221,7 +261,7 @@
     candidate.settings.currency ||= "EUR";
     candidate.settings.locale ||= "de-DE";
     candidate.settings.quarterMonths ||= [3, 6, 9, 12];
-    candidate.settings.serverAddress ||= "192.168.0.83";
+    candidate.settings.serverAddress ||= window.location.hostname;
     candidate.settings.serverPort ||= 7777;
     candidate.settings.n26CategoryRules = candidate.settings.n26CategoryRules && typeof candidate.settings.n26CategoryRules === "object" && !Array.isArray(candidate.settings.n26CategoryRules) ? candidate.settings.n26CategoryRules : {};
     const carryoverBaseline = candidate.settings.carryoverBaseline;
@@ -1329,7 +1369,7 @@
         totalNote: n26PeriodAvailable ? "Inklusive aller N26-Unterkonten" : "N26 inklusive Unterkonten",
       })}
     </section>
-    ${ui.ollamaAnalysis?.period === selectedPeriod.key ? `<section class="panel local-ai-analysis" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">Lokale KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(ui.ollamaAnalysis.model || "Ollama")} aus aggregierten Monatswerten. Es werden keine Daten geändert.</p></div><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div><div class="panel-body">${ui.ollamaAnalysis.loading ? "<p>Analyse wird lokal erstellt …</p>" : `<div class="ai-analysis-result">${escapeHtml(ui.ollamaAnalysis.analysis || ui.ollamaAnalysis.error || "Keine Analyse verfügbar.").replaceAll("\n", "<br>")}</div>`}</div></section>` : ""}
+    ${ui.ollamaAnalysis?.period === selectedPeriod.key ? `<section class="panel local-ai-analysis" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">Lokale KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(ui.ollamaAnalysis.model || "Ollama")} aus aggregierten Monatswerten. Es werden keine Daten geändert.</p></div><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div><div class="panel-body">${ui.ollamaAnalysis.loading ? '<p class="ai-analysis-loading">Analyse wird lokal erstellt …</p>' : `<div class="ai-analysis-result">${renderAiMarkdown(ui.ollamaAnalysis.analysis || ui.ollamaAnalysis.error || "Keine Analyse verfügbar.")}</div>`}</div></section>` : ""}
     ${unassignedN26Panel(ui.unassignedN26Transactions)}
     <section class="month-grid-layout">${tileMarkup}</section>`;
   }

@@ -2820,6 +2820,61 @@ body {
   margin-bottom: 28px;
 }
 
+.local-ai-analysis .panel-body {
+  color: var(--ink);
+}
+
+.ai-analysis-loading {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.ai-analysis-result {
+  max-width: 78ch;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.ai-analysis-result h2,
+.ai-analysis-result h3,
+.ai-analysis-result h4 {
+  margin: 22px 0 8px;
+  color: var(--navy);
+  line-height: 1.25;
+}
+
+.ai-analysis-result h2:first-child,
+.ai-analysis-result h3:first-child,
+.ai-analysis-result h4:first-child {
+  margin-top: 0;
+}
+
+.ai-analysis-result p {
+  margin: 8px 0;
+}
+
+.ai-analysis-result ul {
+  display: grid;
+  gap: 7px;
+  margin: 8px 0 16px;
+  padding-left: 22px;
+}
+
+.ai-analysis-result strong {
+  color: var(--navy);
+  font-weight: 800;
+}
+
+.ai-analysis-result code {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
 
 .admin-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:28px; margin-bottom:30px; }
 .admin-list { display:grid; gap:0; }

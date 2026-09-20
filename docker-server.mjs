@@ -24,6 +24,7 @@ const CONFIG_ENV_KEYS = [
   "ENABLE_BANKING_ENABLED", "ENABLE_BANKING_REDIRECT_URL", "ENABLE_BANKING_COUNTRY",
   "ENABLE_BANKING_SYNC_MINUTES", "ENABLE_BANKING_COOLDOWN_HOURS", "ENABLE_BANKING_OVERLAP_DAYS",
   "ENABLE_BANKING_ACCOUNT_REFRESH_HOURS", "ENABLE_BANKING_INITIAL_DATE",
+  "HOME_ASSISTANT_ORIGIN",
 ];
 try {
   const config = JSON.parse(await readFile(CONFIG_FILE, "utf8"));
@@ -55,9 +56,13 @@ const AUTH_USER = process.env.DASHBOARD_USER || "";
 const AUTH_PASSWORD = process.env.DASHBOARD_PASSWORD || "";
 const AUTH_ENABLED = Boolean(AUTH_USER && AUTH_PASSWORD);
 const OLLAMA_ENABLED = String(process.env.OLLAMA_ENABLED || "false").toLowerCase() === "true";
-const OLLAMA_BASE_URL = String(process.env.OLLAMA_BASE_URL || "http://192.168.0.83:11434").replace(/\/+$/, "");
+const OLLAMA_BASE_URL = String(process.env.OLLAMA_BASE_URL || "http://host.docker.internal:11434").replace(/\/+$/, "");
 const OLLAMA_MODEL = String(process.env.OLLAMA_MODEL || "gemma4:e4b").trim();
 const APP_VERSION = String(JSON.parse(await readFile(PACKAGE_FILE, "utf8")).version || "unbekannt");
+const HOME_ASSISTANT_ORIGIN = (() => {
+  try { return new URL(String(process.env.HOME_ASSISTANT_ORIGIN || "")).origin; }
+  catch { return ""; }
+})();
 const MIME_TYPES = new Map([
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
@@ -82,7 +87,8 @@ const enableBanking = new EnableBankingConnector(database, () => {}, {
   afterSync: async () => {
     const accounts = await database.syncPlanningAccountsFromBanking();
     const result = await database.reconcileN26FixedCosts();
-    return { ...result, accountsSynced: accounts.synced, accountsChanged: accounts.changed };
+    const categorization = await autoCategorizeN26Expenses();
+    return { ...result, categorization, accountsSynced: accounts.synced, accountsChanged: accounts.changed };
   },
 });
 
@@ -118,7 +124,8 @@ function sendJson(response, status, payload) {
 
 function addSecurityHeaders(response) {
   response.setHeader("X-Haushaltsplan-Version", APP_VERSION);
-  response.setHeader("Content-Security-Policy", `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`);
+  const additionalFrameAncestor = HOME_ASSISTANT_ORIGIN ? ` ${HOME_ASSISTANT_ORIGIN}` : "";
+  response.setHeader("Content-Security-Policy", `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'${additionalFrameAncestor}`);
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
@@ -229,12 +236,13 @@ function cleanOllamaAnalysisPayload(payload) {
 }
 
 async function runOllamaAnalysis(payload) {
-  if (!OLLAMA_ENABLED) {
+  const ollamaConfig = activeOllamaConfig();
+  if (!ollamaConfig.enabled) {
     const error = new Error("Die lokale KI ist im Admin-Panel deaktiviert.");
     error.statusCode = 503;
     throw error;
   }
-  if (!OLLAMA_MODEL) {
+  if (!ollamaConfig.model) {
     const error = new Error("Für die lokale KI ist kein Ollama-Modell konfiguriert.");
     error.statusCode = 503;
     throw error;
@@ -254,10 +262,10 @@ async function runOllamaAnalysis(payload) {
       method: "POST",
       headers: { "content-type": "application/json" },
       signal: AbortSignal.timeout(90_000),
-      body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: false, options: { temperature: 0.2 } }),
+      body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: false, think: false, options: { temperature: 0.2, num_predict: 800 } }),
     });
   } catch (cause) {
-    const error = new Error(`Ollama ist nicht erreichbar (${OLLAMA_BASE_URL}).`);
+    const error = new Error(`Ollama ist nicht erreichbar (${ollamaConfig.baseUrl}).`);
     error.statusCode = 502;
     error.cause = cause;
     throw error;
@@ -269,6 +277,49 @@ async function runOllamaAnalysis(payload) {
     throw error;
   }
   return String(result.response).trim().slice(0, 12000);
+}
+
+async function autoCategorizeN26Expenses() {
+  const ollamaConfig = activeOllamaConfig();
+  if (!ollamaConfig.enabled) return { updated: 0, skipped: "disabled" };
+  const batch = await database.listN26CategorizationCandidates({ limit: 80 });
+  if (!batch.items.length || !batch.categories.length) return { updated: 0, skipped: "empty" };
+  const prompt = [
+    "Ordne deutsche Bankausgaben jeweils genau einer erlaubten Haushaltskategorie zu.",
+    "Antworte ausschließlich als JSON-Objekt mit dem Feld assignments.",
+    "Jeder Eintrag: transactionId, category, confidence zwischen 0 und 1.",
+    "Nutze ausschließlich Kategorien aus der erlaubten Liste. Erfinde keine Kategorien.",
+    `Erlaubte Kategorien: ${JSON.stringify(batch.categories)}`,
+    `Ausgaben: ${JSON.stringify(batch.items)}`,
+  ].join("\n");
+  try {
+    const upstream = await fetch(`${ollamaConfig.baseUrl}/api/generate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: AbortSignal.timeout(180_000),
+      body: JSON.stringify({
+        model: ollamaConfig.model,
+        prompt,
+        stream: false,
+        think: false,
+        format: "json",
+        options: { temperature: 0, num_predict: 1200 },
+      }),
+    });
+    const result = await upstream.json().catch(() => ({}));
+    if (!upstream.ok || !String(result.response || "").trim()) throw new Error(result.error || "Keine Kategorisierung empfangen.");
+    const parsed = JSON.parse(String(result.response).replace(/^```(?:json)?\s*|\s*```$/gi, "").trim());
+    const allowedIds = new Set(batch.items.map((item) => item.transactionId));
+    const allowedCategories = new Set(batch.categories);
+    const assignments = (Array.isArray(parsed) ? parsed : parsed.assignments || []).filter((assignment) =>
+      allowedIds.has(String(assignment?.transactionId || ""))
+      && allowedCategories.has(String(assignment?.category || ""))
+      && Number(assignment?.confidence) >= 0.6);
+    return { ...(await database.applyN26ExpenseCategories(assignments)), considered: batch.items.length };
+  } catch (error) {
+    console.warn(`Automatische Ausgabenkategorisierung übersprungen: ${error.message}`);
+    return { updated: 0, error: error.message || "Kategorisierung fehlgeschlagen." };
+  }
 }
 
 async function readRequestBuffer(request, maximumBytes) {
@@ -479,7 +530,7 @@ async function handleRequest(request, response) {
       const payload = cleanOllamaAnalysisPayload(await readRequestJson(request));
       const ollamaConfig = activeOllamaConfig();
       if (!ollamaConfig.enabled) {
-        const error = new Error("Die lokale KI ist nicht aktiviert. Setze OLLAMA_ENABLED=true in der .env und starte das Dashboard neu.");
+        const error = new Error("Die lokale KI ist nicht aktiviert. Aktiviere sie im Admin-Panel.");
         error.statusCode = 503;
         throw error;
       }
@@ -487,6 +538,7 @@ async function handleRequest(request, response) {
         "Du analysierst eine anonymisierte Monatsübersicht eines privaten Haushalts.",
         "Antworte auf Deutsch, sachlich und kurz in Markdown mit genau diesen Abschnitten:",
         "1. Kurzfazit, 2. Auffälligkeiten, 3. Kategorien, 4. Nächste Schritte.",
+        "Verwende normales Markdown ohne vorangestellte Backslashes.",
         "Nenne nur Beobachtungen und unverbindliche Vorschläge. Erfinde keine Daten.",
         "Du darfst keine Buchungen ändern, keine Überweisungen empfehlen und keine Entscheidungen treffen.",
         "Die folgenden Daten enthalten nur aggregierte Monatswerte und Kategorien:",
@@ -496,7 +548,7 @@ async function handleRequest(request, response) {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(600_000),
-        body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: true, options: { temperature: 0.2 } }),
+        body: JSON.stringify({ model: ollamaConfig.model, prompt, stream: true, think: false, options: { temperature: 0.2, num_predict: 800 } }),
       });
       if (!upstream.ok || !upstream.body) {
         const result = await upstream.json().catch(() => ({}));
