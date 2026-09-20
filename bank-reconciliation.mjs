@@ -331,6 +331,17 @@ function isVariableCreditCardStatement(transaction) {
   return /(?:\bkreditkarten?abrechnung\b|\babrechnung\b|\brechnungs(?:nr\.?|nummer)\b|\bmonats(?:abrechnung|rechnung)\b|\bbillcoll|\bddcoll)/i.test(descriptor);
 }
 
+function isAmazonVisaStatement(transaction) {
+  const counterparty = String(transaction.counterparty || "");
+  const remittance = String(transaction.remittance || "");
+  const descriptor = `${counterparty} ${remittance}`;
+  if (!isVariableCreditCardStatement(transaction)) return false;
+  return /\b(?:billcoll|ddcoll)\b/i.test(descriptor)
+    || /\bamazon\b.*\bmonatsabrechnung\b/i.test(descriptor)
+    || (/\briverty\s+bank(?:\s+s\.?\s*a\.?)?\b/i.test(counterparty)
+      && /\bamazon\s+monatsabrechnung\b/i.test(remittance));
+}
+
 function loanCandidates(data, transaction) {
   const loans = (data.loans || []).filter((loan) => Number(loan.amount) > 0);
   const amountCandidates = loans.filter((loan) => cents(loan.amount) === cents(transaction.amount));
@@ -348,7 +359,7 @@ function loanCandidates(data, transaction) {
     if (!String(loan.bankMatch || "").trim() || !configuredTextMatches(loan, transaction)) return false;
     // Eine gewöhnliche Zahlung an Amazon Visa ist keine Kartenabrechnung.
     // Nur der ausgewiesene Abrechnungslauf darf die Monatsrate schließen.
-    if (/\bamazon\s+visa\b/i.test(String(loan.name || ""))) return isVariableCreditCardStatement(transaction);
+    if (/\bamazon\s+visa\b/i.test(String(loan.name || ""))) return isAmazonVisaStatement(transaction);
     return true;
   });
   if (explicitVariableCandidates.length === 1) return explicitVariableCandidates;
@@ -362,7 +373,7 @@ function loanCandidates(data, transaction) {
     // Amazon Visa kennzeichnet seine Lastschriften mit BILLCOLL/DDCOLL,
     // ohne den Kartenname im Buchungstext zu wiederholen.
     const amazonVisa = /\bamazon\s+visa\b/i.test(String(loan.name || ""));
-    const amazonStatement = /\b(?:billcoll|ddcoll)/i.test(`${transaction.counterparty || ""} ${transaction.remittance || ""}`);
+    const amazonStatement = isAmazonVisaStatement(transaction);
     return amazonVisa && amazonStatement;
   });
   return variableCandidates.length === 1 ? variableCandidates : [];
