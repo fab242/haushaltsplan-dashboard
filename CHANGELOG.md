@@ -5,6 +5,17 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-09-21
+
+### Entfernt
+
+- Der frühere MCP-Dienst einschließlich Serverdatei und Altcontainer wurde vollständig entfernt.
+- Die Home-Assistant-Anbindung einschließlich Ereignisstream, Zusammenfassung, Einbettungsfreigabe und Admin-Einstellung wurde vollständig entfernt.
+
+### Geändert
+
+- Das Unraid-Installationsskript entfernt den veralteten Container `haushaltsplan-mcp` gezielt und bereinigt weitere Compose-Waisen mit `--remove-orphans`.
+
 ## [1.4.2] - 2026-09-21
 
 ### Hinzugefügt

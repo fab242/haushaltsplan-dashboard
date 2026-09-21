@@ -26,7 +26,6 @@ const CONFIG_ENV_KEYS = [
   "ENABLE_BANKING_ENABLED", "ENABLE_BANKING_REDIRECT_URL", "ENABLE_BANKING_COUNTRY",
   "ENABLE_BANKING_SYNC_MINUTES", "ENABLE_BANKING_COOLDOWN_HOURS", "ENABLE_BANKING_OVERLAP_DAYS",
   "ENABLE_BANKING_ACCOUNT_REFRESH_HOURS", "ENABLE_BANKING_INITIAL_DATE",
-  "HOME_ASSISTANT_ORIGIN",
 ];
 let fileConfig = {};
 try {
@@ -39,6 +38,11 @@ try {
   }
 } catch (error) {
   console.warn(`Konfigurationsdatei konnte nicht gelesen werden: ${error.message}`);
+}
+if (Object.hasOwn(fileConfig, "HOME_ASSISTANT_ORIGIN")) {
+  delete fileConfig.HOME_ASSISTANT_ORIGIN;
+  try { await writeFile(CONFIG_FILE, `${JSON.stringify(fileConfig, null, 2)}\n`, { mode: 0o640 }); }
+  catch (error) { console.warn(`Veraltete Home-Assistant-Einstellung konnte nicht entfernt werden: ${error.message}`); }
 }
 const SQLITE_DATABASE_FILE = path.resolve(process.env.SQLITE_DATABASE_FILE || process.env.DATABASE_FILE || path.join(APP_ROOT, "data", "household.sqlite"));
 const LEGACY_JSON_FILE = path.resolve(process.env.LEGACY_JSON_FILE || path.join(APP_ROOT, "data", "household.json"));
@@ -73,10 +77,6 @@ const OPENAI_BASE_URL = String(process.env.OPENAI_BASE_URL || "https://api.opena
 const OPENAI_MODEL = String(process.env.OPENAI_MODEL || "gpt-5-mini").trim();
 const AI_AUTOMATION_MINUTES = Math.min(1440, Math.max(5, Number(process.env.AI_AUTOMATION_MINUTES || 15) || 15));
 const APP_VERSION = String(JSON.parse(await readFile(PACKAGE_FILE, "utf8")).version || "unbekannt");
-const HOME_ASSISTANT_ORIGIN = (() => {
-  try { return new URL(String(process.env.HOME_ASSISTANT_ORIGIN || "")).origin; }
-  catch { return ""; }
-})();
 const MIME_TYPES = new Map([
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
@@ -156,7 +156,7 @@ function sanitizeRuntimeConfig(payload) {
 const ADMIN_SETTING_DEFINITIONS = [
   ["PUID", "PUID", "number", "System"], ["PGID", "PGID", "number", "System"], ["TZ", "Zeitzone", "text", "System"],
   ["PGHOST", "PostgreSQL-Host", "text", "PostgreSQL"], ["PGPORT", "PostgreSQL-Port", "number", "PostgreSQL"], ["PGDATABASE", "PostgreSQL-Datenbank", "text", "PostgreSQL"], ["PGUSER", "PostgreSQL-Benutzer", "text", "PostgreSQL"], ["PGSSLMODE", "PostgreSQL TLS", "select", "PostgreSQL", ["disable", "prefer", "require", "verify-ca", "verify-full"]], ["PGPOOL_MAX", "PostgreSQL Pool", "number", "PostgreSQL"],
-  ["DASHBOARD_USER", "Dashboard-Benutzer", "text", "Dashboard"], ["HOME_ASSISTANT_ORIGIN", "Home-Assistant-Origin", "url", "Dashboard"],
+  ["DASHBOARD_USER", "Dashboard-Benutzer", "text", "Dashboard"],
   ["GMAIL_ENABLED", "Gmail-Import", "boolean", "Gmail"], ["GMAIL_USER", "Gmail-Benutzer", "text", "Gmail"], ["GMAIL_INVOICE_LABEL", "Rechnungslabel", "text", "Gmail"], ["GMAIL_PROCESSED_LABEL", "Verarbeitet-Label", "text", "Gmail"], ["GMAIL_POLL_MINUTES", "Abrufintervall (Minuten)", "number", "Gmail"],
   ["ENABLE_BANKING_ENABLED", "Enable Banking", "boolean", "Banking"], ["ENABLE_BANKING_REDIRECT_URL", "Banking-Callback", "url", "Banking"], ["ENABLE_BANKING_COUNTRY", "Banking-Land", "text", "Banking"], ["ENABLE_BANKING_SYNC_MINUTES", "Sync-Intervall (Minuten)", "number", "Banking"], ["ENABLE_BANKING_COOLDOWN_HOURS", "Cooldown (Stunden)", "number", "Banking"], ["ENABLE_BANKING_OVERLAP_DAYS", "Überlappung (Tage)", "number", "Banking"], ["ENABLE_BANKING_ACCOUNT_REFRESH_HOURS", "Konten-Aktualisierung (Stunden)", "number", "Banking"], ["ENABLE_BANKING_INITIAL_DATE", "Banking-Startdatum", "date", "Banking"],
   ["AI_AUTOMATION_MINUTES", "KI-Automatik (Minuten)", "number", "KI"],
@@ -205,8 +205,7 @@ function sendJson(response, status, payload) {
 
 function addSecurityHeaders(response) {
   response.setHeader("X-Haushaltsplan-Version", APP_VERSION);
-  const additionalFrameAncestor = HOME_ASSISTANT_ORIGIN ? ` ${HOME_ASSISTANT_ORIGIN}` : "";
-  response.setHeader("Content-Security-Policy", `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'${additionalFrameAncestor}`);
+  response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'");
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");

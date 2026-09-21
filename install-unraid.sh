@@ -17,6 +17,11 @@ else
   exit 1
 fi
 
+if docker ps -a --format '{{.Names}}' | grep -qx 'haushaltsplan-mcp'; then
+  echo "Veralteter MCP-Container wird entfernt …"
+  docker rm -f haushaltsplan-mcp >/dev/null
+fi
+
 mkdir -p config data secrets
 chmod 700 secrets 2>/dev/null || true
 
@@ -74,8 +79,7 @@ if [ ! -f config/settings.json ]; then
     write_setting ENABLE_BANKING_COOLDOWN_HOURS "$(read_legacy ENABLE_BANKING_COOLDOWN_HOURS 6)"; echo ","
     write_setting ENABLE_BANKING_OVERLAP_DAYS "$(read_legacy ENABLE_BANKING_OVERLAP_DAYS 2)"; echo ","
     write_setting ENABLE_BANKING_ACCOUNT_REFRESH_HOURS "$(read_legacy ENABLE_BANKING_ACCOUNT_REFRESH_HOURS 168)"; echo ","
-    write_setting ENABLE_BANKING_INITIAL_DATE "$(read_legacy ENABLE_BANKING_INITIAL_DATE 2000-01-01)"; echo ","
-    write_setting HOME_ASSISTANT_ORIGIN "$(read_legacy HOME_ASSISTANT_ORIGIN '')"; echo
+    write_setting ENABLE_BANKING_INITIAL_DATE "$(read_legacy ENABLE_BANKING_INITIAL_DATE 2000-01-01)"; echo
     echo "}"
   } > config/settings.json
   chmod 640 config/settings.json 2>/dev/null || true
@@ -115,7 +119,7 @@ chmod 660 config/settings.json 2>/dev/null || true
 
 echo "Dashboard wird ohne alten Docker-Build-Cache aktualisiert …"
 $COMPOSE build --no-cache
-$COMPOSE up -d --force-recreate
+$COMPOSE up -d --force-recreate --remove-orphans
 
 sleep 3
 if ! docker inspect -f '{{.State.Running}}' haushaltsplan-dashboard 2>/dev/null | grep -qx true; then
