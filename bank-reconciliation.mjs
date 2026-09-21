@@ -844,7 +844,6 @@ export function importUnmatchedN26Expenses(source, transactions, importedAt = ne
       actual: Math.abs(Number(transaction.amount)),
       status: "Bezahlt",
       note: String(transaction.remittance || "").trim().slice(0, 500),
-      excludeFromPlan: true,
       bankingProvider: "N26",
       bankingTransactionId: externalId,
       bankingAccount: String(transaction.account_name || ""),

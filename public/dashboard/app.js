@@ -604,7 +604,15 @@
       ...actualRecord(month, "loans", item.id, "Offen", budgetPeriod.key),
     }));
     const other = newestExpensesFirst(month.manualExpenses)
-      .map((item) => ({ ...item, kind: "manualExpense", plan: num(item.amount) ?? 0, actual: num(item.actual), excludeFromPlan: Boolean(item.excludeFromPlan) }));
+      .map((item) => ({
+        ...item,
+        kind: "manualExpense",
+        plan: num(item.amount) ?? 0,
+        actual: num(item.actual),
+        // Jede einem Monat zugeordnete weitere Ausgabe gehört in dessen Budgetplan.
+        // Das hebt auch alte Importkennzeichen auf, die N26-Istwerte fälschlich aus dem Plan ausgeschlossen haben.
+        excludeFromPlan: !item.date,
+      }));
 
     const actualValues = [
       ...income.filter((item) => !item.excludeFromActual).map((item) => item.actual),
@@ -1107,8 +1115,6 @@
       actual: Math.abs(Number(transaction.amount || 0)),
       status: "Bezahlt",
       note: String(transaction.remittance || "").trim().slice(0, 500),
-      // Ein gebuchter N26-Umsatz ist ein Ist-Wert und darf den Plan nicht zusätzlich erhöhen.
-      excludeFromPlan: true,
       bankingProvider: "N26",
       bankingTransactionId: externalId,
       bankingAccount: String(transaction.account_name || ""),

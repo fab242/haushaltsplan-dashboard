@@ -5,6 +5,14 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.99] - 2026-09-21
+
+### Behoben
+
+- Datierte Positionen aus „Weitere Ausgaben“ werden vollständig in „Ausgaben geplant“ und die geplante Monatsveränderung eingerechnet.
+- Alte Ausschlusskennzeichen bereits importierter N26-Ausgaben werden bei der Monatsberechnung automatisch aufgehoben.
+- Neue N26-Ausgaben werden nicht mehr fälschlich als reine Istwerte aus dem Budgetplan ausgeschlossen.
+
 ## [1.3.98] - 2026-09-21
 
 ### Behoben

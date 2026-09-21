@@ -53,8 +53,8 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.match(app, /n26CategoryRules/);
   assert.match(app, /assign-all-unassigned-n26/);
   assert.match(app, /adoptKnownN26Transactions/);
-  assert.match(app, /excludeFromPlan: true/);
-  assert.match(app, /Boolean\(item\.excludeFromPlan\)/);
+  assert.match(app, /excludeFromPlan: !item\.date/);
+  assert.match(app, /Jede einem Monat zugeordnete weitere Ausgabe gehört in dessen Budgetplan/);
   assert.match(app, /n26MerchantKey/);
   assert.match(app, /von\\s\+\.\+\\s\+nach/);
   assert.match(app, /Prognose N26-Monatsende/);
