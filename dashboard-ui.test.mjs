@@ -41,7 +41,12 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.doesNotMatch(app, /forecastN26Adjustment/);
   assert.match(app, /remainingLoanExpenses/);
   assert.match(app, /Noch offene Kreditraten/);
+  assert.match(app, /SEPA-Mandatsreferenz/);
+  assert.match(app, /mandateReference/);
   assert.match(app, /remainingFixedExpenses/);
+  assert.match(app, /remainingMonthShare/);
+  assert.match(app, /historicalRemainder/);
+  assert.match(app, /zeitanteiliger Rest/);
   assert.match(app, /N26-Abgleich offen/);
   assert.match(app, /Buchungen anzeigen/);
   assert.match(app, /actionTone: "alert"/);
@@ -186,7 +191,7 @@ test("KI-Automatik läuft im Hintergrund, protokolliert Änderungen und bereinig
   assert.match(server, /initialAutomation/);
   assert.match(server, /kind=loan und loanId aus loans/);
   assert.match(app, /KI-Automatik – Änderungen je Monat/);
-  assert.match(app, /KI-bereinigter Ø/);
+  assert.match(app, /zeitanteiliger Rest/);
   assert.match(app, /classifiedOtherActual/);
   assert.match(styles, /\.ai-change-list/);
 });

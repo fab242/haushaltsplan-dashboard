@@ -7,7 +7,7 @@ import { migrateFixedCostSchedules } from "./fixed-cost-schedule.mjs";
 import { migrateIncomeBankMatches, migrateLoanBankMatches } from "./loan-bank-match.mjs";
 
 const { Pool } = pg;
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
 
 function readJsonFile(file) {
   const candidate = JSON.parse(readFileSync(file, "utf8"));
@@ -161,12 +161,16 @@ export class PostgresDashboardDatabase {
         status TEXT NOT NULL DEFAULT '',
         counterparty TEXT NOT NULL DEFAULT '',
         remittance TEXT NOT NULL DEFAULT '',
+        mandate_reference TEXT NOT NULL DEFAULT '',
         raw JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
       CREATE INDEX IF NOT EXISTS banking_transaction_account_date_idx
         ON haushaltsplan_banking_transaction(account_uid, booking_date DESC, id DESC);
+
+      ALTER TABLE haushaltsplan_banking_transaction
+        ADD COLUMN IF NOT EXISTS mandate_reference TEXT NOT NULL DEFAULT '';
     `);
     await this.pool.query(
       "UPDATE haushaltsplan_state SET schema_version = $1 WHERE id = 1 AND schema_version < $1",
@@ -650,8 +654,8 @@ export class PostgresDashboardDatabase {
     const result = await this.pool.query(`
       INSERT INTO haushaltsplan_banking_transaction (
         external_id, account_uid, transaction_id, entry_reference, booking_date,
-        value_date, amount, currency, status, counterparty, remittance, raw
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
+        value_date, amount, currency, status, counterparty, remittance, mandate_reference, raw
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)
       ON CONFLICT (external_id) DO UPDATE SET
         booking_date = EXCLUDED.booking_date,
         value_date = EXCLUDED.value_date,
@@ -660,6 +664,7 @@ export class PostgresDashboardDatabase {
         status = EXCLUDED.status,
         counterparty = EXCLUDED.counterparty,
         remittance = EXCLUDED.remittance,
+        mandate_reference = EXCLUDED.mandate_reference,
         raw = EXCLUDED.raw,
         updated_at = CURRENT_TIMESTAMP
       RETURNING (xmax = 0) AS inserted
@@ -667,7 +672,7 @@ export class PostgresDashboardDatabase {
       transaction.externalId, transaction.accountUid, transaction.transactionId || "",
       transaction.entryReference || "", transaction.bookingDate || null, transaction.valueDate || null,
       transaction.amount, transaction.currency || "EUR", transaction.status || "",
-      transaction.counterparty || "", transaction.remittance || "", JSON.stringify(transaction.raw || {}),
+      transaction.counterparty || "", transaction.remittance || "", transaction.mandateReference || "", JSON.stringify(transaction.raw || {}),
     ]);
     return Boolean(result.rows[0]?.inserted);
   }
@@ -687,7 +692,7 @@ export class PostgresDashboardDatabase {
       this.pool.query(`
         SELECT t.external_id, t.account_uid, t.transaction_id, t.entry_reference,
                t.booking_date::text AS booking_date, t.value_date::text AS value_date,
-               t.amount::float8 AS amount, t.currency, t.status, t.counterparty, t.remittance,
+               t.amount::float8 AS amount, t.currency, t.status, t.counterparty, t.remittance, t.mandate_reference,
                a.provider_name, COALESCE(NULLIF(a.custom_name, ''), a.display_name) AS account_name
         FROM haushaltsplan_banking_transaction t
         JOIN haushaltsplan_banking_account a ON a.account_uid = t.account_uid
@@ -817,7 +822,7 @@ export class PostgresDashboardDatabase {
       const state = await client.query("SELECT data FROM haushaltsplan_state WHERE id = 1 FOR UPDATE");
       const transactions = await client.query(`
         SELECT t.external_id, t.account_uid, t.booking_date::text AS booking_date, t.value_date::text AS value_date,
-               t.amount::float8 AS amount, t.currency, t.status, t.counterparty, t.remittance,
+               t.amount::float8 AS amount, t.currency, t.status, t.counterparty, t.remittance, t.mandate_reference,
                a.provider_name, COALESCE(NULLIF(a.custom_name, ''), a.display_name) AS account_name
         FROM haushaltsplan_banking_transaction t
         JOIN haushaltsplan_banking_account a ON a.account_uid = t.account_uid
@@ -894,7 +899,7 @@ export class PostgresDashboardDatabase {
       const state = await client.query("SELECT data FROM haushaltsplan_state WHERE id = 1 FOR UPDATE");
       const transactions = await client.query(`
         SELECT t.external_id, t.account_uid, t.booking_date::text AS booking_date, t.value_date::text AS value_date,
-               t.amount::float8 AS amount, t.currency, t.status, t.counterparty, t.remittance,
+               t.amount::float8 AS amount, t.currency, t.status, t.counterparty, t.remittance, t.mandate_reference,
                a.provider_name, COALESCE(NULLIF(a.custom_name, ''), a.display_name) AS account_name
         FROM haushaltsplan_banking_transaction t
         JOIN haushaltsplan_banking_account a ON a.account_uid = t.account_uid

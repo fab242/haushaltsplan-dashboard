@@ -5,6 +5,19 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-09-21
+
+### Hinzugefügt
+
+- Monatliche Kreditraten besitzen in den Stammdaten eine optionale SEPA-Mandatsreferenz.
+- Von N26/Enable Banking gelieferte Mandatsreferenzen werden gespeichert und bei der Kreditzuordnung mit höchster Priorität verwendet.
+
+### Behoben
+
+- Die N26-Monatsendprognose reduziert den statistisch erwarteten Rest weiterer Ausgaben nun zeitanteilig anhand der verbleibenden Kalendertage.
+- Bereits gebuchte Ausgaben, offene konkrete Planposten sowie offene Fixkosten und Kreditraten bleiben vollständig berücksichtigt.
+- Variable Kreditraten können anhand der Mandatsreferenz auch bei einem vom Planbetrag abweichenden Abbuchungsbetrag eindeutig zugeordnet werden.
+
 ## [1.4.1] - 2026-09-21
 
 ### Behoben

@@ -373,6 +373,11 @@ function isAmazonVisaStatement(transaction) {
 
 function loanCandidates(data, transaction) {
   const loans = (data.loans || []).filter((loan) => Number(loan.amount) > 0);
+  const transactionMandate = text(transaction.mandate_reference || transaction.mandateReference);
+  if (transactionMandate) {
+    const mandateCandidates = loans.filter((loan) => text(loan.mandateReference) === transactionMandate);
+    if (mandateCandidates.length === 1) return mandateCandidates;
+  }
   const amountCandidates = loans.filter((loan) => cents(loan.amount) === cents(transaction.amount));
   const configuredCandidates = amountCandidates.filter((loan) => configuredTextMatches(loan, transaction));
   if (configuredCandidates.length === 1) return configuredCandidates;
@@ -455,6 +460,7 @@ export function reconcileN26LoanPayments(source, transactions, matchedAt = new D
       bankingTransactionId: String(transaction.external_id),
       bankingAccount: String(transaction.account_name || ""),
       bankingCounterparty: String(transaction.counterparty || ""),
+      ...((transaction.mandate_reference || transaction.mandateReference) ? { bankingMandateReference: String(transaction.mandate_reference || transaction.mandateReference) } : {}),
       bankingMatchedAt: matchedAt,
     };
     usedTransactionIds.add(String(transaction.external_id));
@@ -707,6 +713,7 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
       account: String(loan.account || "").slice(0, 80),
       plannedAmount: Number(loan.amount || 0),
       bankMatch: String(loan.bankMatch || "").slice(0, 200),
+      mandateReference: String(loan.mandateReference || "").slice(0, 300),
     }));
     for (const expense of month?.manualExpenses || []) {
       const pendingClassification = String(expense.category || "Sonstiges") === "Sonstiges";
@@ -879,6 +886,7 @@ export function importUnmatchedN26Expenses(source, transactions, importedAt = ne
       bankingTransactionId: externalId,
       bankingAccount: String(transaction.account_name || ""),
       bankingCounterparty: String(transaction.counterparty || ""),
+      ...((transaction.mandate_reference || transaction.mandateReference) ? { bankingMandateReference: String(transaction.mandate_reference || transaction.mandateReference) } : {}),
       categorySource: inferred.source,
       importedAt,
     });
@@ -964,6 +972,7 @@ export function replaceMonthExpensesWithN26(source, transactions, { year, month,
       bankingTransactionId: String(transaction.external_id),
       bankingAccount: String(transaction.account_name || ""),
       bankingCounterparty: String(transaction.counterparty || ""),
+      ...((transaction.mandate_reference || transaction.mandateReference) ? { bankingMandateReference: String(transaction.mandate_reference || transaction.mandateReference) } : {}),
       categorySource: category !== "Sonstiges" ? (existingCategory?.source || "merchant-history") : "pending-ai",
       importedAt,
     });
@@ -1072,6 +1081,7 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
         amount: -(Number(expense.actual ?? expense.amount) || 0),
         counterparty: expense.name,
         remittance: expense.note,
+        mandate_reference: expense.bankingMandateReference,
         account_name: expense.bankingAccount,
       };
       const candidates = loanCandidates(data, transaction);

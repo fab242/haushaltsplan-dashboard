@@ -61,6 +61,12 @@ function counterpartyName(transaction) {
   ).slice(0, 300);
 }
 
+function mandateReference(transaction) {
+  const schema = String(transaction?.reference_number_schema || "").toUpperCase();
+  if (schema === "SDDM") return String(transaction?.reference_number || "").trim().slice(0, 300);
+  return String(transaction?.mandate_id || transaction?.mandateId || transaction?.mandate_reference || "").trim().slice(0, 300);
+}
+
 export function createEnableBankingJwt(applicationId, privateKey, now = Date.now()) {
   const issuedAt = Math.floor(now / 1000);
   const header = base64url(JSON.stringify({ typ: "JWT", alg: "RS256", kid: applicationId }));
@@ -106,6 +112,7 @@ export function normalizeEnableBankingTransaction(accountUid, transaction) {
     status: String(transaction.status || transaction.transaction_status || ""),
     counterparty: counterpartyName(transaction),
     remittance: transactionText(transaction),
+    mandateReference: mandateReference(transaction),
     raw: transaction,
   };
 }

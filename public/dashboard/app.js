@@ -346,6 +346,7 @@
       }
     }
     for (const item of candidate.loans) {
+      if (typeof item.mandateReference !== "string") item.mandateReference = "";
       if (typeof item.bankMatch !== "string") {
         item.bankMatch = "";
         pendingLoanBankMatchMigration = true;
@@ -683,18 +684,29 @@
   function forecastForMonth(monthIndex) {
     const currentModel = monthModel(monthIndex);
     const current = currentModel.summary;
-    const categorizedOtherActual = (model) => sum(model.other.filter((item) => {
-      const pending = item.categorySource === "pending-ai"
-        || (!item.categorySource && String(item.category || "Sonstiges") === "Sonstiges");
-      return !pending;
-    }).map((item) => item.actual));
+    const categorizedOtherActual = (model) => sum(model.other.map((item) => item.actual));
     const completedMonths = Array.from({ length: monthIndex }, (_, index) => monthModel(index))
       .filter((model) => model.summary.hasActual);
     const averageOtherActual = completedMonths.length
       ? sum(completedMonths.map((model) => categorizedOtherActual(model))) / completedMonths.length
       : null;
     const classifiedOtherActual = categorizedOtherActual(currentModel);
-    const estimatedOther = Math.max(current.otherPlan, classifiedOtherActual, averageOtherActual ?? 0);
+    const period = periodAtOffset(Number(data.settings.planYear), monthIndex, 0);
+    const currentSerial = today.getFullYear() * 12 + today.getMonth();
+    const periodSerial = period.year * 12 + period.month;
+    const daysInMonth = new Date(period.year, period.month + 1, 0).getDate();
+    const remainingDays = periodSerial === currentSerial ? Math.max(0, daysInMonth - today.getDate()) : periodSerial > currentSerial ? daysInMonth : 0;
+    const remainingMonthShare = daysInMonth ? remainingDays / daysInMonth : 0;
+    const openOtherPlan = sum(currentModel.other.filter((item) => item.status !== "Bezahlt").map((item) => item.plan));
+    let remainingOther;
+    if (periodSerial < currentSerial) remainingOther = 0;
+    else if (periodSerial > currentSerial) remainingOther = Math.max(current.otherPlan, averageOtherActual ?? 0);
+    else {
+      const expectedMonthlyOther = Math.max(current.otherPlan, averageOtherActual ?? 0);
+      const historicalRemainder = Math.max(0, expectedMonthlyOther - classifiedOtherActual) * remainingMonthShare;
+      remainingOther = Math.max(openOtherPlan, historicalRemainder);
+    }
+    const estimatedOther = classifiedOtherActual + remainingOther;
     const income = current.incomePlan;
     const expenses = current.fixedPlan + current.loanPlan + estimatedOther;
     return {
@@ -702,10 +714,13 @@
       averageOtherActual,
       classifiedOtherActual,
       estimatedOther,
+      remainingDays,
+      remainingMonthShare,
+      timeAdjusted: periodSerial === currentSerial,
       income,
       expenses,
       balance: income - expenses,
-      remainingOther: Math.max(0, estimatedOther - classifiedOtherActual),
+      remainingOther,
     };
   }
 
@@ -1305,7 +1320,7 @@
     const remainingForecastIncome = Math.max(0, Number(forecast.income || 0) - Number(summary.incomeActual || 0));
     const remainingFixedExpenses = sum(model.fixed.filter((item) => !item.paymentDate).map((item) => item.plan));
     const remainingLoanExpenses = sum(model.loans.filter((item) => !item.paymentDate).map((item) => item.plan));
-    const remainingOtherExpenses = Math.max(0, Number(forecast.estimatedOther || 0) - Number(forecast.classifiedOtherActual || 0));
+    const remainingOtherExpenses = Math.max(0, Number(forecast.remainingOther || 0));
     const remainingForecastExpenses = Math.round((remainingFixedExpenses + remainingLoanExpenses + remainingOtherExpenses) * 100) / 100;
     const forecastClosingBalance = n26Balance === null
       ? (carryover === null ? forecast.balance : carryover + forecast.balance)
@@ -1392,11 +1407,11 @@
         rows: [
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
           { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Plan ${money(summary.incomePlan)} · bereits erfasst ${money(summary.incomeActual)}` },
-          { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.comparisonMonthCount ? `KI-bereinigter Ø aus ${forecast.comparisonMonthCount} Vormonaten; Fixkosten und Kredite ausgeschlossen` : "Planwert; Fixkosten und Kredite werden getrennt gerechnet" },
+          { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.timeAdjusted ? `Bereits gebucht plus zeitanteiliger Rest für ${forecast.remainingDays} verbleibende Tage; Fixkosten und Kredite ausgeschlossen` : forecast.comparisonMonthCount ? `Ø aus ${forecast.comparisonMonthCount} Vormonaten; Fixkosten und Kredite ausgeschlossen` : "Planwert; Fixkosten und Kredite werden getrennt gerechnet" },
           { label: "Gesamtausgaben prognostiziert", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
           ...(remainingFixedExpenses > 0 ? [{ label: "Noch offene Fixkosten", value: `− ${money(remainingFixedExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
           ...(remainingLoanExpenses > 0 ? [{ label: "Noch offene Kreditraten", value: `− ${money(remainingLoanExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
-          ...(remainingOtherExpenses > 0 ? [{ label: "Noch erwartete weitere Ausgaben", value: `− ${money(remainingOtherExpenses)}`, note: "Schätzung abzüglich bereits erfasster weiterer Ausgaben." }] : []),
+          ...(remainingOtherExpenses > 0 ? [{ label: "Noch erwartete weitere Ausgaben", value: `− ${money(remainingOtherExpenses)}`, note: forecast.timeAdjusted ? `Zeitanteilige Restschätzung für ${forecast.remainingDays} verbleibende Tage; offene Planposten werden vollständig berücksichtigt.` : "Schätzung abzüglich bereits erfasster weiterer Ausgaben." }] : []),
           ...(hasOpenN26Transactions ? [{
             label: "N26-Abgleich offen",
             value: `${openN26Transactions.length} ${openN26Transactions.length === 1 ? "Buchung" : "Buchungen"}`,
@@ -1484,7 +1499,7 @@
       { value: "yearly", label: "Jährlich" },
     ];
     const fixedRowsHtml = data.fixedCosts.map((item) => `<tr><td class="select-cell">${bulkCheckbox("master-fixedCosts", item.id, item.name)}</td><td>${categorySelect(item.category, `data-master-collection="fixedCosts" data-master-id="${escapeHtml(item.id)}" data-field="category"`)}</td><td>${masterInput("fixedCosts", item, "name", "text", "wide-input")}</td><td>${masterInput("fixedCosts", item, "account")}</td><td>${masterSelect("fixedCosts", item, "frequency", fixedFrequencyOptions)}</td><td>${masterInput("fixedCosts", item, "firstDue", "month")}</td><td>${masterInput("fixedCosts", item, "amount", "number")}</td><td>${masterInput("fixedCosts", item, "bankMatch", "text", "wide-input")}</td><td>${masterInput("fixedCosts", item, "note", "text", "wide-input")}</td><td>${deleteButton("fixedCosts", item.id)}</td></tr>`).join("");
-    const loanRowsHtml = data.loans.map((item) => `<tr><td class="select-cell">${bulkCheckbox("master-loans", item.id, item.name)}</td><td>${masterInput("loans", item, "name", "text", "wide-input")}</td><td>${masterInput("loans", item, "account")}</td><td>${masterInput("loans", item, "due")}</td><td>${masterInput("loans", item, "amount", "number")}</td><td>${masterInput("loans", item, "balance", "number")}</td><td>${masterInput("loans", item, "bankMatch", "text", "wide-input")}</td><td>${masterInput("loans", item, "note", "text", "wide-input")}</td><td>${deleteButton("loans", item.id)}</td></tr>`).join("");
+    const loanRowsHtml = data.loans.map((item) => `<tr><td class="select-cell">${bulkCheckbox("master-loans", item.id, item.name)}</td><td>${masterInput("loans", item, "name", "text", "wide-input")}</td><td>${masterInput("loans", item, "account")}</td><td>${masterInput("loans", item, "due")}</td><td>${masterInput("loans", item, "amount", "number")}</td><td>${masterInput("loans", item, "balance", "number")}</td><td>${masterInput("loans", item, "mandateReference", "text", "wide-input")}</td><td>${masterInput("loans", item, "bankMatch", "text", "wide-input")}</td><td>${masterInput("loans", item, "note", "text", "wide-input")}</td><td>${deleteButton("loans", item.id)}</td></tr>`).join("");
     const accountRows = data.accounts.map((item) => `<tr><td class="select-cell">${bulkCheckbox("master-accounts", item.id, item.name)}</td><td>${masterInput("accounts", item, "name")}</td><td>${escapeHtml(item.bankingProvider || "Manuell")}</td><td><span class="muted-cell">${escapeHtml(item.bankingDisplayName || "–")}</span></td><td>${masterInput("accounts", item, "iban", "text", "wide-input")}</td><td><span class="muted-cell">${escapeHtml(item.bankingType || "–")}</span></td><td class="number-cell">${item.bankingBalance === null || item.bankingBalance === undefined ? "–" : money(item.bankingBalance)}</td><td>${masterInput("accounts", item, "usage", "text", "wide-input")}</td><td>${deleteButton("accounts", item.id)}</td></tr>`).join("");
     const categoryRows = data.categories.map((category, index) => `<tr><td><input class="cell-input is-plan wide-input" value="${escapeHtml(category)}" data-category-index="${index}" aria-label="Kategorie ${escapeHtml(category)}" /></td><td><button class="icon-button" data-action="delete-category" data-category-index="${index}" title="Kategorie löschen" aria-label="Kategorie ${escapeHtml(category)} löschen">×</button></td></tr>`).join("");
 
@@ -1510,7 +1525,7 @@
       ${section("Regelmäßige Einnahmen", "recurringIncome", ["Typ", "Beschreibung", "Konto", "Rhythmus", "Verfügbar", "Grundbetrag", "N26-Buchungstext", "Hinweis"], recurringRows, "Einnahme", data.recurringIncome.length)}
       ${missingFixedDueCount ? `<div class="notice is-warning"><strong>${missingFixedDueCount} nicht-monatliche Fixkosten ohne erste Abbuchung.</strong> Bitte den tatsächlichen Fälligkeitsmonat ergänzen; bis dahin werden diese Posten in keiner Monatsausgabe berücksichtigt.</div>` : ""}
       ${section("Laufende Fixkosten", "fixedCosts", ["Kategorie", "Posten", "Konto", "Intervall", "Erste Abbuchung", "Betrag je Abbuchung", "N26-Buchungstext", "Hinweis"], fixedRowsHtml, "Fixkostenposten", data.fixedCosts.length)}
-      ${section("Monatliche Kreditraten", "loans", ["Kredit", "Konto", "Abbuchung", "Planrate", "Gesamtbetrag", "N26-Buchungstext", "Hinweis"], loanRowsHtml, "Kreditrate", data.loans.length)}
+      ${section("Monatliche Kreditraten", "loans", ["Kredit", "Konto", "Abbuchung", "Planrate", "Gesamtbetrag", "SEPA-Mandatsreferenz", "N26-Buchungstext", "Hinweis"], loanRowsHtml, "Kreditrate", data.loans.length)}
     </div>`;
   }
 
@@ -2131,7 +2146,7 @@
       accounts: { id: makeId("account"), name: "Neues Konto", iban: "", usage: "" },
       recurringIncome: { id: makeId("income"), type: "Regelmäßig", name: "Neue Einnahme", account: "Privatkonto", frequency: "monthly", availabilityOffset: 1, amount: 0, amountSchedule: [], bankMatch: "", note: "" },
       fixedCosts: { id: makeId("fixed"), category: "Sonstiges", name: "Neuer Posten", account: "Haushaltskonto", frequency: "monthly", firstDue: "", due: "", amount: 0, monthlyReserve: null, bankMatch: "", note: "" },
-      loans: { id: makeId("loan"), name: "Neuer Kredit", account: "Kreditkonto", due: "", amount: 0, balance: 0, bankMatch: "", note: "" },
+      loans: { id: makeId("loan"), name: "Neuer Kredit", account: "Kreditkonto", due: "", amount: 0, balance: 0, mandateReference: "", bankMatch: "", note: "" },
     };
     if (defaults[collection]) data[collection].push(defaults[collection]);
   }

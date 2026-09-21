@@ -556,6 +556,21 @@ test("eindeutige N26-Kreditrate wird als bezahlt markiert", () => {
   assert.equal(result.data.months["2026-08"].actuals.loans["loan-credit"].paymentDate, "2026-08-20");
 });
 
+test("SEPA-Mandatsreferenz ordnet eine variable Kreditrate eindeutig zu", () => {
+  const data = household();
+  data.loans = [
+    { id: "loan-a", name: "Kredit A", account: "Hauptkonto", amount: 200, mandateReference: "MANDAT-A" },
+    { id: "loan-b", name: "Kredit B", account: "Hauptkonto", amount: 300, mandateReference: "MANDAT-B" },
+  ];
+  const result = reconcileN26LoanPayments(data, [transaction({
+    external_id: "variable-loan-payment", booking_date: "2026-09-20", value_date: "2026-09-20",
+    amount: -217.63, counterparty: "Kreditgeber", remittance: "Rate", mandate_reference: "MANDAT-B",
+  })], "2026-09-20T12:00:00.000Z");
+  assert.equal(result.matched, 1);
+  assert.equal(result.data.months["2026-09"].actuals.loans["loan-b"].actual, 217.63);
+  assert.equal(result.data.months["2026-09"].actuals.loans["loan-b"].bankingMandateReference, "MANDAT-B");
+});
+
 test("eigener Buchungstext trennt zwei gleich hohe Kreditraten sicher", () => {
   const data = household();
   data.loans = [
