@@ -13,6 +13,7 @@ test("Fixkostenstatus zeigt das Zahlungsdatum im Statusfeld", () => {
 
 test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
   assert.match(app, /budgetSummaryCard/);
   assert.match(app, /eyebrow: "BUDGETPLAN"/);
@@ -33,11 +34,8 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.doesNotMatch(app, /Abweichung zum N26-Bankstand/);
   assert.doesNotMatch(app, /function cumulativeActualBalanceThrough/);
   assert.match(app, /Geplanter Monatsendstand/);
-  assert.match(app, /alreadyCategorizedN26Expense/);
-  assert.match(app, /openN26Transactions/);
-  assert.match(app, /hasOpenN26Transactions/);
-  assert.match(app, /includeKnownCategories = true/);
-  assert.match(app, /includeKnownCategories: false/);
+  assert.doesNotMatch(app, /alreadyCategorizedN26Expense/);
+  assert.doesNotMatch(app, /openN26Transactions|hasOpenN26Transactions/);
   assert.doesNotMatch(app, /forecastN26Adjustment/);
   assert.match(app, /remainingLoanExpenses/);
   assert.match(app, /Noch offene Kreditraten/);
@@ -47,20 +45,16 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.match(app, /remainingMonthShare/);
   assert.match(app, /historicalRemainder/);
   assert.match(app, /zeitanteiliger Rest/);
-  assert.match(app, /N26-Abgleich offen/);
-  assert.match(app, /Buchungen anzeigen/);
-  assert.match(app, /actionTone: "alert"/);
-  assert.match(app, /actionTone: "success"/);
-  assert.match(app, /Noch nicht zugeordnete N26-Buchungen/);
-  assert.match(app, /assign-unassigned-n26/);
-  assert.match(app, /N26-Buchung wurde dauerhaft als bezahlte Ausgabe übernommen/);
-  assert.match(app, /isInternalN26Transfer/);
-  assert.match(app, /n26CategoryRules/);
-  assert.match(app, /assign-all-unassigned-n26/);
-  assert.match(app, /adoptKnownN26Transactions/);
+  assert.match(app, /N26-KI-Zuordnung/);
+  assert.match(app, /Neue N26-Buchungen werden im Hintergrund/);
+  assert.doesNotMatch(app, /Buchungen anzeigen|Buchung anpassen/);
+  assert.doesNotMatch(app, /Noch nicht zugeordnete N26-Buchungen/);
+  assert.doesNotMatch(app, /assign-unassigned-n26|assign-all-unassigned-n26/);
+  assert.doesNotMatch(app, /data\.settings\.n26CategoryRules|adoptKnownN26Transactions|n26MerchantKey/);
+  assert.match(app, /delete candidate\.settings\.n26CategoryRules/);
+  assert.match(server, /runBackgroundAutomation\("banking-sync"\)/);
+  assert.match(server, /autoClassifyN26Expenses/);
   assert.match(app, /const otherPlan = 0/);
-  assert.match(app, /n26MerchantKey/);
-  assert.match(app, /von\\s\+\.\+\\s\+nach/);
   assert.match(app, /Prognose N26-Monatsende/);
   assert.match(app, /Voraussichtlicher N26-Stand/);
   assert.match(app, /Bank-Startsaldo/);
@@ -69,7 +63,7 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.match(styles, /\.budget-summary-grid/);
   assert.match(styles, /\.budget-summary-grid[\s\S]*gap: 28px/);
   assert.match(styles, /\.month-grid-layout[\s\S]*gap: 28px/);
-  assert.match(styles, /\.unassigned-n26-panel[\s\S]*margin-bottom: 32px/);
+  assert.doesNotMatch(styles, /unassigned-n26-panel/);
   assert.match(styles, /\.summary-action\.button-cash/);
   assert.match(styles, /\.budget-summary-card/);
 });

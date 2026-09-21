@@ -2612,17 +2612,6 @@ body {
   font-size: 0.72rem;
 }
 
-.unassigned-n26-panel .cell-input {
-  min-width: 150px;
-}
-
-
-/* Abstand zwischen der offenen N26-Liste und den Monatskacheln. */
-.unassigned-n26-panel {
-  margin-bottom: 32px;
-}
-
-
 /* Erfolgreicher Abgleich muss auch in kompakten Karten klar grün bleiben. */
 .summary-action.button-cash {
   border-color: #83c7a0;

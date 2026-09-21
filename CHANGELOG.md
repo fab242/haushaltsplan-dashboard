@@ -5,6 +5,16 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.6] - 2026-09-21
+
+### Geändert
+
+- Die manuelle Kachel „Noch nicht zugeordnete N26-Buchungen“ einschließlich Einzel- und Sammelzuordnung wurde vollständig entfernt.
+- Der bisherige Button zum Anzeigen beziehungsweise Anpassen offener N26-Buchungen wurde entfernt.
+- Neue N26-Buchungen werden ausschließlich automatisch verarbeitet: Stammdatenabgleich, Fixkosten-/Krediterkennung und anschließende Kategorisierung durch ChatGPT oder Ollama.
+- Der Prognosebereich zeigt nur noch den automatischen Status der N26-KI-Zuordnung und bietet keine manuelle Nachbearbeitung mehr an.
+- Alte manuell gelernte N26-Händlerregeln werden aus den gespeicherten Einstellungen entfernt.
+
 ## [1.4.5] - 2026-09-21
 
 ### Geändert
