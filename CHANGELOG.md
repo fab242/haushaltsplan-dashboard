@@ -5,6 +5,15 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-09-21
+
+### Behoben
+
+- Eindeutige N26-Buchungstexte werden vor dem KI-Fallback verbindlich anhand vorhandener Stammdatenkategorien eingeordnet, unter anderem Parkhäuser als „Auto/Parken“, Drogerien und Supermärkte als „Einkauf“ sowie OpenAI/ChatGPT als „IT“.
+- Bereits falsch kategorisierte Buchungen werden von den Buchungstextregeln erneut geprüft und korrigiert.
+- Bereits als „Familie“, „Bank“ oder anderweitig kategorisierte Fixkosten-Duplikate werden erneut mit allen fälligen Stammdaten-Fixkosten abgeglichen und aus „Weitere Ausgaben“ entfernt.
+- Der Fixkostenabgleich läuft vor der Kategoriezuordnung und ist nicht mehr von einem erreichbaren KI-Anbieter abhängig.
+
 ## [1.4.0] - 2026-09-21
 
 ### Behoben

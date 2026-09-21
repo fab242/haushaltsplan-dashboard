@@ -447,13 +447,36 @@ async function completeJsonWithAi(prompt, { validate = () => true, timeoutMs = 1
 }
 
 async function autoClassifyN26Expenses() {
-  if (!selectedAiProviders().length) return { updated: 0, skipped: "disabled" };
   const total = { updated: 0, categorized: 0, fixedMatched: 0, loanMatched: 0, considered: 0, passes: 0, events: [] };
   try {
     for (let pass = 0; pass < 10; pass += 1) {
       const batch = await database.listN26CategorizationCandidates({ limit: 80 });
       if (!batch.items.length) return total.updated ? total : { ...total, skipped: "empty" };
       if (!batch.categories.length) return { ...total, error: "In den Stammdaten ist keine Kategorie außer „Sonstiges“ hinterlegt." };
+      const bookingTextAssignments = batch.items.filter((item) => item.suggestedFixedCostId || item.suggestedCategory).map((item) => item.suggestedFixedCostId ? ({
+        transactionId: item.transactionId,
+        kind: "fixed_cost",
+        fixedCostId: item.suggestedFixedCostId,
+        confidence: 1,
+        provider: "booking-text-rule",
+        model: "Stammdatenabgleich",
+      }) : ({
+        transactionId: item.transactionId,
+        kind: "category",
+        category: item.suggestedCategory,
+        confidence: 1,
+        provider: "booking-text-rule",
+        model: "N26-Buchungstext",
+      }));
+      if (bookingTextAssignments.length) {
+        const applied = await database.applyN26ExpenseCategories(bookingTextAssignments);
+        total.considered += bookingTextAssignments.length;
+        total.passes += 1;
+        for (const key of ["updated", "categorized", "fixedMatched", "loanMatched"]) total[key] += Number(applied[key] || 0);
+        total.events.push(...(applied.events || []));
+        if (applied.updated) continue;
+      }
+      if (!selectedAiProviders().length) return total.updated ? total : { ...total, skipped: "disabled" };
       const prompt = [
         "Verwalte diese deutschen Bankausgaben anhand der angebotenen Stammdaten.",
         "Antworte ausschließlich als JSON-Objekt mit dem Feld assignments.",

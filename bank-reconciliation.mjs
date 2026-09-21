@@ -627,6 +627,29 @@ function n26MerchantKey(transaction) {
     .replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+function normalizedCategoryName(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/&/g, " und ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export function categoryFromN26BookingText(categories, transaction) {
+  const available = (categories || []).map(String).filter((category) => category && category !== "Sonstiges");
+  const byName = new Map(available.map((category) => [normalizedCategoryName(category), category]));
+  const textValue = text(`${transaction?.bookingText || transaction?.remittance || transaction?.note || ""} ${transaction?.counterparty || transaction?.bankingCounterparty || ""} ${transaction?.name || ""}`);
+  const rules = [
+    { categories: ["auto parken", "parken", "auto", "mobilitat"], pattern: /\b(parkhaus|parkplatz|parking|parkgarage|apcoa|easypark|parkster)\b/ },
+    { categories: ["einkauf", "lebensmittel", "haushalt"], pattern: /\b(dm|drogerie|rossmann|mueller|nahkauf|supermarkt|edeka|rewe|aldi|lidl|kaufland|netto|penny)\b/ },
+    { categories: ["it", "software", "computer", "digital"], pattern: /\b(openai|chatgpt|github|microsoft|adobe|jetbrains|digitalocean|hetzner)\b/ },
+  ];
+  for (const rule of rules) {
+    if (!rule.pattern.test(textValue)) continue;
+    for (const categoryName of rule.categories) {
+      if (byName.has(categoryName)) return byName.get(categoryName);
+    }
+  }
+  return "";
+}
+
 function expenseClassificationId(expense, monthKey) {
   const bankingId = String(expense?.bankingTransactionId || "").trim();
   if (bankingId) return bankingId;
@@ -649,6 +672,8 @@ export function inferN26ExpenseCategory(data, transaction) {
       }
     }
   }
+  const bookingTextCategory = categoryFromN26BookingText(data.categories, transaction);
+  if (bookingTextCategory) return { category: bookingTextCategory, source: "booking-text-rule" };
   return { category: "Sonstiges", source: "pending-ai" };
 }
 
@@ -660,8 +685,9 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
   for (const [monthKey, month] of Object.entries(data.months || {})) {
     const period = /^(20\d{2})-(0[1-9]|1[0-2])$/.exec(monthKey);
     if (!period) continue;
-    const fixedCosts = (data.fixedCosts || []).filter((fixedCost) => {
-      if (!isFixedCostDue(fixedCost, Number(period[1]), Number(period[2]))) return false;
+    const dueFixedCosts = (data.fixedCosts || []).filter((fixedCost) =>
+      isFixedCostDue(fixedCost, Number(period[1]), Number(period[2])));
+    const fixedCosts = dueFixedCosts.filter((fixedCost) => {
       const record = month?.actuals?.fixed?.[fixedCost.id] || {};
       return !record.bankingTransactionId && !record.paymentDate && record.status !== "Bezahlt";
     }).map((fixedCost) => ({
@@ -685,7 +711,11 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
     for (const expense of month?.manualExpenses || []) {
       const pendingClassification = String(expense.category || "Sonstiges") === "Sonstiges";
       const classificationId = expenseClassificationId(expense, monthKey);
-      if (!classificationId || !pendingClassification) continue;
+      const amountMatches = dueFixedCosts.filter((fixedCost) => cents(fixedCost.amount) === cents(expense.actual ?? expense.amount));
+      const suggestedFixedCostId = amountMatches.length === 1 ? String(amountMatches[0].id) : "";
+      const suggestedCategory = categoryFromN26BookingText(categories, expense);
+      const categoryNeedsCorrection = suggestedCategory && suggestedCategory !== String(expense.category || "");
+      if (!classificationId || (!pendingClassification && !suggestedFixedCostId && !categoryNeedsCorrection)) continue;
       items.push({
         transactionId: classificationId,
         month: monthKey,
@@ -697,6 +727,8 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
         amount: Number(expense.actual ?? expense.amount ?? 0),
         fixedCosts,
         loans,
+        suggestedFixedCostId,
+        suggestedCategory,
       });
       if (items.length >= maximum) return { categories, items };
     }
@@ -721,9 +753,8 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
     for (const expense of month.manualExpenses) {
       const transactionId = expenseClassificationId(expense, monthKey);
       const assignment = normalized.get(transactionId);
-      const aiSource = ["openai", "ollama"].includes(String(assignment?.provider || "")) ? String(assignment.provider) : "ollama";
-      const pendingClassification = String(expense.category || "Sonstiges") === "Sonstiges";
-      if (!assignment || !pendingClassification) {
+      const aiSource = ["openai", "ollama", "booking-text-rule"].includes(String(assignment?.provider || "")) ? String(assignment.provider) : "ollama";
+      if (!assignment) {
         kept.push(expense);
         continue;
       }
@@ -734,20 +765,19 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
         const record = month?.actuals?.fixed?.[fixedCostId] || {};
         const claimKey = `${monthKey}:${fixedCostId}`;
         if (fixedCost && isFixedCostDue(fixedCost, Number(period[1]), Number(period[2]))
-          && !record.bankingTransactionId && !record.paymentDate && record.status !== "Bezahlt"
           && !claimedFixedCosts.has(claimKey)) {
           month.actuals ||= {};
           month.actuals.fixed ||= {};
           month.actuals.fixed[fixedCostId] = {
             ...record,
-            actual: Math.abs(Number(expense.actual ?? expense.amount) || 0),
+            actual: record.actual ?? Math.abs(Number(expense.actual ?? expense.amount) || 0),
             status: "Bezahlt",
-            paymentDate: String(expense.date || ""),
-            bankingProvider: String(expense.bankingProvider || "Manuell"),
-            bankingTransactionId: String(expense.bankingTransactionId || ""),
+            paymentDate: String(record.paymentDate || expense.date || ""),
+            bankingProvider: String(record.bankingProvider || expense.bankingProvider || "Manuell"),
+            bankingTransactionId: String(record.bankingTransactionId || expense.bankingTransactionId || ""),
             ...(expense.bankingTransactionId ? {} : { sourceExpenseId: String(expense.id || "") }),
-            bankingAccount: String(expense.bankingAccount || fixedCost.account || ""),
-            bankingCounterparty: String(expense.bankingCounterparty || expense.name || ""),
+            bankingAccount: String(record.bankingAccount || expense.bankingAccount || fixedCost.account || ""),
+            bankingCounterparty: String(record.bankingCounterparty || expense.bankingCounterparty || expense.name || ""),
             bankingMatchedAt: classifiedAt,
             bankingMatchSource: aiSource,
             bankingMatchConfidence: Math.max(0, Math.min(1, Number(assignment.confidence) || 0)),

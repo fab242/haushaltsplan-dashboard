@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyN26ExpenseClassifications, cleanupN26FixedCostDuplicates, importUnmatchedN26Income, n26ExpenseClassificationBatch, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments, replaceMonthExpensesWithN26 } from "./bank-reconciliation.mjs";
+import { applyN26ExpenseClassifications, categoryFromN26BookingText, cleanupN26FixedCostDuplicates, importUnmatchedN26Income, n26ExpenseClassificationBatch, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments, replaceMonthExpensesWithN26 } from "./bank-reconciliation.mjs";
 
 function household() {
   return {
@@ -810,4 +810,29 @@ test("bereits bezahlte Fixkosten entfernen eine zusätzliche N26-Duplikatzeile",
   assert.equal(result.data.months["2026-09"].manualExpenses.length, 0);
   assert.equal(result.data.months["2026-09"].actuals.fixed["support-a"].bankingTransactionId, "n26-a");
   assert.equal(result.data.months["2026-09"].actuals.fixed["support-b"].bankingTransactionId, "n26-b");
+});
+
+test("klare N26-Buchungstexte verwenden ausschließlich vorhandene Stammdatenkategorien", () => {
+  const categories = ["Auto/Parken", "Einkauf", "IT", "Sonstiges"];
+  assert.equal(categoryFromN26BookingText(categories, { bookingText: "PARKHAUS AM HIRSCHGARTEN" }), "Auto/Parken");
+  assert.equal(categoryFromN26BookingText(categories, { counterparty: "DM DROGERIE SAGT DANKE" }), "Einkauf");
+  assert.equal(categoryFromN26BookingText(categories, { name: "OPENAI* CHATGPT CREDIT" }), "IT");
+  assert.equal(categoryFromN26BookingText(["Einkauf", "Sonstiges"], { name: "OPENAI* CHATGPT CREDIT" }), "");
+});
+
+test("bereits falsch kategorisierte Fixkosten werden erneut geprüft und entfernt", () => {
+  const data = household();
+  data.categories = ["Familie", "Bank", "Sonstiges"];
+  data.fixedCosts = [{ id: "support", name: "Planposten", amount: 706.5, frequency: "monthly" }];
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: { support: { actual: 706.5, status: "Bezahlt", paymentDate: "2026-09-01" } }, loans: {}, oneOffExpenses: {} },
+    manualIncome: [],
+    manualExpenses: [{ id: "wrong", date: "2026-09-01", name: "Abweichender Empfaenger", amount: 706.5, actual: 706.5, category: "Familie", status: "Bezahlt", bankingTransactionId: "n26-wrong" }],
+    notes: "",
+  };
+  const batch = n26ExpenseClassificationBatch(data);
+  assert.equal(batch.items[0].suggestedFixedCostId, "support");
+  const result = applyN26ExpenseClassifications(data, [{ transactionId: "n26-wrong", kind: "fixed_cost", fixedCostId: "support", confidence: 1, provider: "booking-text-rule" }]);
+  assert.equal(result.fixedMatched, 1);
+  assert.equal(result.data.months["2026-09"].manualExpenses.length, 0);
 });
