@@ -5,6 +5,15 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.5] - 2026-09-21
+
+### Geändert
+
+- Die Monatskacheln „Einnahmen“ und „Weitere Ausgaben“ zeigen keine Plan-Spalte mehr und führen diese Einträge ausschließlich als Ist-Werte.
+- Die doppelte Plan-/Ist-Gesamtdarstellung wurde in beiden Kacheln durch jeweils einen eindeutigen Ist-Gesamtwert ersetzt.
+- „Zum Plan addieren“ und „Plan als Ist übernehmen“ wurden für diese Buchungen entfernt.
+- Vorhandene Werte aus den bisherigen Planfeldern werden verlustfrei in Ist-Werte migriert und die veralteten Felder anschließend bereinigt.
+
 ## [1.4.4] - 2026-09-21
 
 ### Geändert

@@ -58,8 +58,7 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.match(app, /n26CategoryRules/);
   assert.match(app, /assign-all-unassigned-n26/);
   assert.match(app, /adoptKnownN26Transactions/);
-  assert.match(app, /excludeFromPlan: !item\.date/);
-  assert.match(app, /Jede einem Monat zugeordnete weitere Ausgabe gehört in dessen Budgetplan/);
+  assert.match(app, /const otherPlan = 0/);
   assert.match(app, /n26MerchantKey/);
   assert.match(app, /von\\s\+\.\+\\s\+nach/);
   assert.match(app, /Prognose N26-Monatsende/);
@@ -93,18 +92,20 @@ test("Bargeldeinnahmen sind grün markiert und aus den Summen ausgeschlossen", (
   assert.match(styles, /\.data-table tr\.is-cash-income td/);
 });
 
-test("Einmalige Einnahmen werden nur nach ausdrücklicher Auswahl eingeplant", () => {
+test("Einnahmen und weitere Ausgaben sind in den Monatskacheln reine Ist-Werte", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
-  assert.match(app, /item\.includeInPlan === true/);
-  assert.match(app, /data-field="includeInPlan" data-type="boolean"/);
-  assert.match(app, />Zum Plan addieren</);
-  assert.match(app, /type === "Umbuchung"/);
+  assert.doesNotMatch(app, /data-field="includeInPlan"/);
+  assert.doesNotMatch(app, />Zum Plan addieren</);
+  assert.match(app, /<th>Eingang<\/th><th>Ist<\/th><th>Zahlung<\/th>/);
+  assert.match(app, /<th>Kategorie<\/th><th>Ist<\/th><th>Status<\/th>/);
+  assert.match(app, /const oneOffIncomePlan = 0/);
+  assert.match(app, /const otherPlan = 0/);
 });
 
-test("Kosten nach Kategorie folgen ausschließlich dem gewählten Monatsplan", () => {
+test("Kosten nach Kategorie zeigen nach Entfernung der Plan-Spalte nur Fixkosten", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
-  assert.match(app, /Geplante Fixkosten und weitere Ausgaben dieses Monats/);
-  assert.match(app, /categoryBars\(\[\.\.\.model\.fixed, \.\.\.model\.other\.filter\(\(item\) => !item\.excludeFromPlan\)\]\)/);
+  assert.match(app, /Geplante Fixkosten dieses Monats/);
+  assert.match(app, /categoryBars\(model\.fixed\)/);
   assert.match(app, /Keine geplanten Ausgaben in diesem Monat/);
 });
 
@@ -196,10 +197,12 @@ test("KI-Automatik läuft im Hintergrund, protokolliert Änderungen und bereinig
   assert.match(styles, /\.ai-change-list/);
 });
 
-test("Weitere Ausgaben zeigen Plan- und Ist-Gesamtsumme und KI-Automatik ist erneut ausführbar", () => {
+test("Weitere Ausgaben zeigen nur eine Ist-Gesamtsumme und KI-Automatik ist erneut ausführbar", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
   assert.match(app, /data-label="Ist">\$\{money\(summary\.otherActual\)\}/);
+  assert.doesNotMatch(app, /data-label="Plan">\$\{money\(summary\.otherPlan\)\}/);
+  assert.doesNotMatch(app, /data-label="Plan">\$\{money\(summary\.incomePlan\)\}/);
   assert.match(app, /data-action="run-admin-automation"/);
   assert.match(app, /\/api\/admin\/automation\/run/);
   assert.match(server, /AI_AUTOMATION_MINUTES \* 60_000/);

@@ -192,6 +192,12 @@
     for (const section of ["income", "fixed", "loans", "oneOffExpenses"]) month.actuals[section] ||= {};
     month.manualIncome = Array.isArray(month.manualIncome) ? month.manualIncome : [];
     month.manualExpenses = Array.isArray(month.manualExpenses) ? month.manualExpenses : [];
+    for (const item of [...month.manualIncome, ...month.manualExpenses]) {
+      if (num(item.actual) === null && num(item.amount) !== null) item.actual = num(item.amount);
+      delete item.amount;
+      delete item.includeInPlan;
+      delete item.excludeFromPlan;
+    }
     month.notes ||= "";
     return month;
   }
@@ -217,11 +223,9 @@
           name: item.name,
           account: item.account || "Privatkonto",
           date: item.date || "",
-          amount: item.amount,
-          actual: num(actual.actual),
+          actual: num(actual.actual) ?? num(item.amount),
           status: actual.status || item.status || "Offen",
           note: item.note || "",
-          includeInPlan: false,
         });
       }
       delete month.actuals.income[item.id];
@@ -236,11 +240,9 @@
           date: item.date || "",
           name: item.name,
           category: item.category || "Sonstiges",
-          amount: item.amount,
-          actual: num(actual.actual),
+          actual: num(actual.actual) ?? num(item.amount),
           status: actual.status || item.status || "Offen",
           note: item.note || "",
-          excludeFromPlan: !item.date,
         });
       }
       delete month.actuals.oneOffExpenses[item.id];
@@ -579,15 +581,13 @@
     income.push(...month.manualIncome.map((item) => {
       const isCash = item.type === "Bargeld";
       const isTransfer = item.type === "Umbuchung" || Boolean(item.excludeFromActual);
-      const includeInPlan = !isCash && !isTransfer && item.includeInPlan === true;
       return {
         ...item,
         kind: "manualIncome",
-        plan: num(item.amount) ?? 0,
+        plan: 0,
         actual: num(item.actual),
         paymentDate: item.paymentDate || (item.status === "Erhalten" ? item.date || "" : ""),
-        includeInPlan,
-        excludeFromPlan: !includeInPlan,
+        excludeFromPlan: true,
         excludeFromActual: isCash || isTransfer,
       };
     }));
@@ -608,11 +608,9 @@
       .map((item) => ({
         ...item,
         kind: "manualExpense",
-        plan: num(item.amount) ?? 0,
+        plan: 0,
         actual: num(item.actual),
-        // Jede einem Monat zugeordnete weitere Ausgabe gehört in dessen Budgetplan.
-        // Das hebt auch alte Importkennzeichen auf, die N26-Istwerte fälschlich aus dem Plan ausgeschlossen haben.
-        excludeFromPlan: !item.date,
+        excludeFromPlan: true,
       }));
 
     const actualValues = [
@@ -623,12 +621,12 @@
     ];
     const hasActual = actualValues.some((value) => value !== null && value !== undefined);
     const recurringIncomePlan = sum(income.filter((item) => item.kind !== "manualIncome").map((item) => item.plan));
-    const oneOffIncomePlan = sum(income.filter((item) => item.kind === "manualIncome" && !item.excludeFromPlan).map((item) => item.plan));
+    const oneOffIncomePlan = 0;
     const incomePlan = sum(income.filter((item) => !item.excludeFromPlan).map((item) => item.plan));
     const fixedPlan = sum(fixed.map((item) => item.plan));
     const fixedReservePlan = sum(data.fixedCosts.map((item) => item.monthlyReserve));
     const loanPlan = sum(loans.map((item) => item.plan));
-    const otherPlan = sum(other.filter((item) => !item.excludeFromPlan).map((item) => item.plan));
+    const otherPlan = 0;
     const expensePlan = fixedPlan + loanPlan + otherPlan;
     const recurringIncomeActual = sum(income.filter((item) => item.kind !== "manualIncome").map((item) => item.actual));
     const oneOffIncomeActual = sum(income.filter((item) => item.kind === "manualIncome" && !item.excludeFromActual).map((item) => item.actual));
@@ -895,7 +893,7 @@
         <option value="" selected disabled>Status setzen …</option>
         ${statuses.map((status) => `<option value="${status}">${status}</option>`).join("")}
       </select>
-      <button class="button" data-action="bulk-plan-to-actual" data-scope="${escapeHtml(scope)}">Plan als Ist übernehmen</button>
+      ${scope === "month-other" ? "" : `<button class="button" data-action="bulk-plan-to-actual" data-scope="${escapeHtml(scope)}">Plan als Ist übernehmen</button>`}
       <button class="button button-soft" data-action="clear-bulk" data-scope="${escapeHtml(scope)}">Auswahl aufheben</button>
     </div>`;
   }
@@ -1016,7 +1014,7 @@
   }
 
   function incomeRows(model) {
-    if (!model.income.length) return '<tr class="empty-row"><td colspan="7"><div class="empty-state"><strong>Keine Einnahmen geplant.</strong></div></td></tr>';
+    if (!model.income.length) return '<tr class="empty-row"><td colspan="6"><div class="empty-state"><strong>Keine Einnahmen vorhanden.</strong></div></td></tr>';
     return model.income.map((item) => {
       const manual = item.kind === "manualIncome";
       const attrs = manual
@@ -1028,13 +1026,12 @@
         ? ' class="is-cash-income" title="Bargeld – wird nicht in den Summen berücksichtigt"'
         : isTransfer
           ? ' class="is-transfer-income" title="Interne Umbuchung – wird nicht in den Summen berücksichtigt"'
-          : item.excludeFromPlan ? ' class="is-excluded" title="Einmalige Einnahme – nur im Ist berücksichtigt"' : "";
+          : "";
       return `<tr${rowState}>
         <td data-label="Typ">${manual ? `<select class="cell-select${isCash ? " is-cash" : ""}" ${attrs} data-field="type"><option value="Einmalig"${!isCash && !isTransfer ? " selected" : ""}>Einmalig</option><option value="Bargeld"${isCash ? " selected" : ""}>Bargeld</option><option value="Umbuchung"${isTransfer ? " selected" : ""}>Umbuchung</option></select>` : escapeHtml(item.type || "Regelmäßig")}</td>
         <td data-label="Beschreibung">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.name)}" ${attrs} data-field="name" />` : escapeHtml(item.name)}</td>
         <td data-label="Konto">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.account || "")}" ${attrs} data-field="account" />` : `<span class="muted-cell">${escapeHtml(item.account || "")}</span>`}</td>
         <td data-label="Eingang"><span class="muted-cell">${manual ? "–" : escapeHtml(item.date || "")}</span></td>
-        <td class="number-cell" data-label="Plan">${manual ? `<div class="manual-income-plan"><input class="cell-input is-plan" type="number" step="0.01" value="${item.plan}" ${attrs} data-field="amount" data-type="number" /><label class="plan-toggle"><input type="checkbox" ${attrs} data-field="includeInPlan" data-type="boolean"${item.includeInPlan ? " checked" : ""}${isCash || isTransfer ? " disabled" : ""} /><span>Zum Plan addieren</span></label></div>` : money(item.plan)}</td>
         <td data-label="Ist">${manual ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : `<span class="number-cell">${item.paymentDate ? money(item.actual) : "–"}</span>`}</td>
         <td data-label="Zahlung">${manual ? `<div class="manual-income-payment ${item.paymentDate ? "is-paid" : "is-open"}">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "income", true)}${item.paymentDate ? `<span class="manual-income-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>` : `<div class="loan-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"><strong>${item.paymentDate ? "Erhalten" : "Noch offen"}</strong>${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>`}</td>
       </tr>`;
@@ -1061,18 +1058,17 @@
 
   function otherRows(model) {
     const scope = "month-other";
-    if (!model.other.length) return '<tr class="empty-row"><td colspan="7"><div class="empty-state"><strong>Noch keine weiteren Ausgaben.</strong><span>Lege bei Bedarf eine freie Zeile an.</span></div></td></tr>';
+    if (!model.other.length) return '<tr class="empty-row"><td colspan="6"><div class="empty-state"><strong>Noch keine weiteren Ausgaben.</strong><span>Lege bei Bedarf eine freie Zeile an.</span></div></td></tr>';
     return model.other.map((item) => {
       const manual = item.kind === "manualExpense";
       const attrs = manual
         ? `data-manual-kind="manualExpenses" data-manual-id="${escapeHtml(item.id)}"`
         : `data-month-section="oneOffExpenses" data-month-id="${escapeHtml(item.id)}"`;
-      return `<tr${item.excludeFromPlan ? ' class="is-excluded" title="Ohne Datum: noch nicht in Summen enthalten"' : ""}>
+      return `<tr>
         <td class="select-cell">${bulkCheckbox(scope, item.id, item.name)}</td>
         <td data-label="Datum">${manual ? `<input class="cell-input is-plan" type="date" value="${escapeHtml(item.date || "")}" ${attrs} data-field="date" />` : escapeHtml(item.date || "")}</td>
         <td data-label="Beschreibung">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.name)}" ${attrs} data-field="name" />` : escapeHtml(item.name)}</td>
         <td data-label="Kategorie">${manual ? categorySelect(item.category, `${attrs} data-field="category"`) : escapeHtml(item.category)}</td>
-        <td class="number-cell" data-label="Plan">${manual ? `<input class="cell-input is-plan" type="number" step="0.01" value="${item.plan}" ${attrs} data-field="amount" data-type="number" />` : money(item.plan)}</td>
         <td data-label="Ist">${actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`)}</td>
         <td data-label="Status">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "expense", manual)}</td>
       </tr>`;
@@ -1126,7 +1122,6 @@
       date: String(transaction.booking_date || transaction.value_date || ""),
       name: name || transaction.counterparty || transaction.remittance || "N26-Buchung",
       category: resolvedCategory,
-      amount: Math.abs(Number(transaction.amount || 0)),
       actual: Math.abs(Number(transaction.amount || 0)),
       status: "Bezahlt",
       note: String(transaction.remittance || "").trim().slice(0, 500),
@@ -1345,8 +1340,8 @@
     </div>`;
     const tiles = {
       income: `<article class="panel month-table-panel month-tile" data-month-tile="income">
-        ${tileHeader("income", "Einnahmen", "Regelmäßige Einnahmen bilden den Plan. Einmalige Einnahmen zählen standardmäßig nur im Ist.", '<div class="button-row"><button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button><button class="button button-soft" data-action="add-manual-income">+ Einnahme</button><button class="button button-cash" data-action="add-cash-income">+ Bargeld</button></div>', false)}
-        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Typ</th><th>Beschreibung</th><th>Konto</th><th>Eingang</th><th>Plan</th><th>Ist</th><th>Zahlung</th></tr></thead><tbody>${incomeRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="5">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.incomePlan)}</td><td class="number-cell" data-label="Ist">${summary.hasActual ? money(summary.incomeActual) : "–"}</td></tr></tfoot></table></div>
+        ${tileHeader("income", "Einnahmen", "Einnahmen und Zahlungseingänge dieses Monats.", '<div class="button-row"><button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button><button class="button button-soft" data-action="add-manual-income">+ Einnahme</button><button class="button button-cash" data-action="add-cash-income">+ Bargeld</button></div>', false)}
+        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Typ</th><th>Beschreibung</th><th>Konto</th><th>Eingang</th><th>Ist</th><th>Zahlung</th></tr></thead><tbody>${incomeRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Ist">${summary.hasActual ? money(summary.incomeActual) : "–"}</td><td aria-label="Zahlung"></td></tr></tfoot></table></div>
       </article>`,
       fixed: `<article class="panel month-table-panel month-tile" data-month-tile="fixed">
         ${tileHeader("fixed", "Laufende Fixkosten", "Nur tatsächlich in diesem Monat fällige Abbuchungen.", '<button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button>', false)}
@@ -1361,11 +1356,11 @@
       other: `<article class="panel month-table-panel month-tile" data-month-tile="other">
         ${tileHeader("other", "Weitere Ausgaben", "Neueste Ausgaben zuerst, weitere per Scrollen.", '<div class="expense-actions"><button class="button" data-action="scan-receipt">📷 Quittung</button><button class="button button-soft" data-action="add-manual-expense">+ Ausgabe</button><button class="button button-soft n26-expense-import" data-action="import-n26-expenses">↻ Durch N26 ersetzen</button></div>')}
         ${monthBulkToolbar("month-other", "expense")}
-        <div class="table-scroll month-table-scroll" tabindex="0" aria-label="Weitere Ausgaben, vertikal scrollbar"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-other", model.other.length)}</th><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Plan</th><th>Ist</th><th>Status</th></tr></thead><tbody>${otherRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.otherPlan)}</td><td class="number-cell" data-label="Ist">${money(summary.otherActual)}</td><td aria-label="Status"></td></tr></tfoot></table></div>
+        <div class="table-scroll month-table-scroll" tabindex="0" aria-label="Weitere Ausgaben, vertikal scrollbar"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-other", model.other.length)}</th><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Ist</th><th>Status</th></tr></thead><tbody>${otherRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Ist">${money(summary.otherActual)}</td><td aria-label="Status"></td></tr></tfoot></table></div>
       </article>`,
       categories: `<article class="panel month-tile" data-month-tile="categories">
-        ${tileHeader("categories", "Kosten nach Kategorie", "Geplante Fixkosten und weitere Ausgaben dieses Monats.")}
-        <div class="panel-body"><div class="category-bar-list">${categoryBars([...model.fixed, ...model.other.filter((item) => !item.excludeFromPlan)])}</div></div>
+        ${tileHeader("categories", "Kosten nach Kategorie", "Geplante Fixkosten dieses Monats.")}
+        <div class="panel-body"><div class="category-bar-list">${categoryBars(model.fixed)}</div></div>
       </article>`,
       notes: `<article class="panel month-tile" data-month-tile="notes">
         ${tileHeader("notes", "Monatsnotizen", "Offene Punkte, Änderungen oder Erinnerungen.", "", false)}
@@ -1392,8 +1387,8 @@
         copy: "Reine Planrechnung. Sie zeigt nicht, wie viel Geld aktuell auf N26 verfügbar ist.",
         rows: [
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
-          { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
-          { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
+          { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)}` },
+          { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)}` },
         ],
         totalLabel: carryover === null ? "Geplante Monatsveränderung" : "Geplanter Monatsendstand",
         totalValue: money(plannedClosingBalance),
@@ -1986,7 +1981,6 @@
       date: draft.date,
       name: merchant ? `Einkauf bei ${merchant}` : "Einkauf (Quittung)",
       category: "Einkauf",
-      amount,
       actual: amount,
       status: "Bezahlt",
       note: merchant ? `Händler: ${merchant}` : "",
@@ -2061,9 +2055,6 @@
     item[target.dataset.field] = target.dataset.type === "number"
       ? num(target.value)
       : target.dataset.type === "boolean" ? target.checked : target.value;
-    if (target.dataset.field === "status" && isCompletedStatus(target.value) && item.actual == null) {
-      item.actual = num(item.amount) ?? 0;
-    }
     if (collection === "manualIncome" && target.dataset.field === "status") {
       if (target.value === "Erhalten") {
         item.paymentDate ||= defaultReceiptDate();
@@ -2106,7 +2097,6 @@
         const stored = month.manualIncome.find((entry) => entry.id === item.id);
         if (stored) {
           stored[field] = value === "plan" ? item.plan : value;
-          if (field === "status" && isCompletedStatus(value) && stored.actual == null) stored.actual = item.plan;
           if (field === "status" && value === "Erhalten") {
             stored.paymentDate ||= defaultReceiptDate();
             stored.date ||= stored.paymentDate;
@@ -2118,7 +2108,6 @@
         const stored = month.manualExpenses.find((entry) => entry.id === item.id);
         if (stored) {
           stored[field] = value === "plan" ? item.plan : value;
-          if (field === "status" && isCompletedStatus(value) && stored.actual == null) stored.actual = item.plan;
         }
       } else if (section) {
         month.actuals[section][item.id] ||= {};
@@ -2696,13 +2685,13 @@
       if (adopted) showToast(`${adopted} bekannte N26-Buchungen wurden automatisch übernommen.`);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else if (action === "add-manual-income") {
-      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-income"), type: "Einmalig", name: "Neue Einnahme", account: "Privatkonto", date: defaultReceiptDate(), paymentDate: "", amount: 0, actual: null, status: "Offen", includeInPlan: false });
+      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-income"), type: "Einmalig", name: "Neue Einnahme", account: "Privatkonto", date: defaultReceiptDate(), paymentDate: "", actual: null, status: "Offen" });
       queueSave(); renderShell();
     } else if (action === "add-cash-income") {
-      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-cash"), type: "Bargeld", name: "Bargeld", account: "Bargeld", date: defaultReceiptDate(), paymentDate: "", amount: 0, actual: null, status: "Offen", includeInPlan: false });
+      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-cash"), type: "Bargeld", name: "Bargeld", account: "Bargeld", date: defaultReceiptDate(), paymentDate: "", actual: null, status: "Offen" });
       queueSave(); renderShell();
     } else if (action === "add-manual-expense") {
-      ensureMonth(ui.month).manualExpenses.push({ id: makeId("month-expense"), date: defaultReceiptDate(), name: "Neue Ausgabe", category: "Sonstiges", amount: 0, actual: null, status: "Offen" });
+      ensureMonth(ui.month).manualExpenses.push({ id: makeId("month-expense"), date: defaultReceiptDate(), name: "Neue Ausgabe", category: "Sonstiges", actual: null, status: "Offen" });
       queueSave(); renderShell(); scrollOtherExpensesToStart();
     } else if (action === "add-category") {
       addCategory(); queueSave(); renderShell();

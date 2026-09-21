@@ -2521,34 +2521,6 @@ body {
   text-align: center;
 }
 
-.manual-income-plan {
-  display: grid;
-  min-width: 104px;
-  gap: 5px;
-}
-
-.plan-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 0.66rem;
-  font-weight: 750;
-  white-space: nowrap;
-}
-
-.plan-toggle input {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: #2c8f70;
-}
-
-.plan-toggle input:disabled + span {
-  opacity: 0.55;
-}
-
 .fixed-payment-status {
   position: relative;
   min-width: 122px;
