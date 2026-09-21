@@ -5,6 +5,20 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.3.98] - 2026-09-21
+
+### Behoben
+
+- Laufende Fixkosten werden bei eindeutigem Betrag auch dann anhand der Stammdaten erkannt, wenn Empfänger und Buchungstext abweichen, und aus „Weitere Ausgaben“ entfernt.
+- Unvollständige oder ungültige KI-Kategorisierungen lösen automatisch den nächsten konfigurierten KI-Anbieter aus; jede übermittelte Ausgabe muss eine gültige Zuordnung erhalten.
+- Kategorien aus den Stammdaten werden ohne Beachtung der Groß-/Kleinschreibung übernommen.
+- „Schließen“ blendet die KI-Analyse für den gewählten Monat tatsächlich aus.
+
+### Geändert
+
+- Die KI-Analyse liefert ein strukturiertes Kurzfazit, einzelne Auffälligkeiten mit Buchungsbezug sowie nächste Schritte.
+- Kurzfazit und Auffälligkeiten können getrennt bearbeitet, ergänzt, entfernt und als offen, erledigt oder ignoriert markiert werden.
+
 ## [1.3.97] - 2026-09-20
 
 ### Behoben

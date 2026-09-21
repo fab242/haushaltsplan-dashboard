@@ -71,6 +71,7 @@
     unassignedN26Transactions: null,
     ollamaAnalysis: null,
     ollamaAnalysisEditing: false,
+    closedAiAnalysisPeriod: "",
     admin: null,
     adminTests: {},
   };
@@ -120,6 +121,38 @@
     }
     closeList();
     return output.join("");
+  }
+
+  function normalizeAiAnalysis(entry = {}) {
+    const legacyText = String(entry.analysis || entry.error || "").trim();
+    return {
+      ...entry,
+      summary: String(entry.summary || legacyText || "Keine Analyse verfügbar.").trim(),
+      findings: (Array.isArray(entry.findings) ? entry.findings : []).map((finding, index) => ({
+        id: String(finding?.id || `finding-${index + 1}`),
+        title: String(finding?.title || "Auffälligkeit"),
+        detail: String(finding?.detail || ""),
+        reference: String(finding?.reference || ""),
+        status: ["open", "resolved", "ignored"].includes(String(finding?.status)) ? String(finding.status) : "open",
+      })),
+      nextSteps: (Array.isArray(entry.nextSteps) ? entry.nextSteps : []).map(String).filter(Boolean),
+    };
+  }
+
+  function renderStructuredAiAnalysis(entry) {
+    const analysis = normalizeAiAnalysis(entry);
+    const statusLabel = { open: "Offen", resolved: "Erledigt", ignored: "Ignoriert" };
+    const findings = analysis.findings.length
+      ? analysis.findings.map((finding) => `<article class="ai-finding"><div class="ai-finding-head"><h4>${escapeHtml(finding.title)}</h4><span class="ai-finding-status is-${escapeHtml(finding.status)}">${statusLabel[finding.status]}</span></div>${finding.reference ? `<p class="ai-finding-reference">${escapeHtml(finding.reference)}</p>` : ""}${finding.detail ? `<p>${escapeHtml(finding.detail)}</p>` : ""}</article>`).join("")
+      : '<p class="muted">Keine einzelnen Auffälligkeiten gefunden.</p>';
+    const nextSteps = analysis.nextSteps.length ? `<ul>${analysis.nextSteps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ul>` : '<p class="muted">Keine weiteren Prüfschritte vorgeschlagen.</p>';
+    return `<div class="ai-analysis-sections"><section><h3>Kurzfazit</h3><p>${escapeHtml(analysis.summary)}</p></section><section><h3>Auffälligkeiten</h3><div class="ai-findings">${findings}</div></section><section><h3>Nächste Schritte</h3>${nextSteps}</section></div>`;
+  }
+
+  function renderStructuredAiEditor(entry) {
+    const analysis = normalizeAiAnalysis(entry);
+    const findings = analysis.findings.map((finding, index) => `<article class="ai-finding-editor" data-ai-finding-index="${index}"><label><span>Titel</span><input class="field-input" data-ai-finding-field="title" value="${escapeHtml(finding.title)}"></label><label><span>Buchungsbezug</span><input class="field-input" data-ai-finding-field="reference" value="${escapeHtml(finding.reference)}"></label><label><span>Beschreibung</span><textarea class="field-textarea" data-ai-finding-field="detail">${escapeHtml(finding.detail)}</textarea></label><div class="ai-finding-editor-actions"><label><span>Status</span><select class="field-select" data-ai-finding-field="status"><option value="open"${finding.status === "open" ? " selected" : ""}>Offen</option><option value="resolved"${finding.status === "resolved" ? " selected" : ""}>Erledigt</option><option value="ignored"${finding.status === "ignored" ? " selected" : ""}>Ignoriert</option></select></label><button class="button button-soft" data-action="delete-ai-finding" data-index="${index}">Entfernen</button></div></article>`).join("");
+    return `<div class="ai-analysis-form"><label><span>Kurzfazit</span><textarea class="field-textarea ai-summary-editor" data-ai-summary>${escapeHtml(analysis.summary)}</textarea></label><div class="ai-analysis-form-head"><h3>Auffälligkeiten</h3><button class="button button-soft" data-action="add-ai-finding">+ Auffälligkeit</button></div><div class="ai-findings">${findings || '<p class="muted">Noch keine Auffälligkeit eingetragen.</p>'}</div><label><span>Nächste Schritte (eine Zeile je Eintrag)</span><textarea class="field-textarea" data-ai-next-steps>${escapeHtml(analysis.nextSteps.join("\n"))}</textarea></label></div>`;
   }
 
   const num = (value) => {
@@ -1402,16 +1435,15 @@
     ${(() => {
       const savedAnalysis = data.aiAnalyses?.[selectedPeriod.key];
       const analysis = ui.ollamaAnalysis?.period === selectedPeriod.key ? ui.ollamaAnalysis : savedAnalysis;
-      if (!analysis) return "";
-      const text = analysis.analysis || analysis.error || "Keine Analyse verfügbar.";
+      if (!analysis || (ui.closedAiAnalysisPeriod === selectedPeriod.key && ui.ollamaAnalysis?.period !== selectedPeriod.key)) return "";
       const actions = analysis.loading ? "" : ui.ollamaAnalysisEditing
         ? '<div class="button-row"><button class="button" data-action="save-ollama-analysis">Änderungen speichern</button><button class="button button-soft" data-action="cancel-edit-ollama-analysis">Abbrechen</button></div>'
-        : '<div class="button-row"><button class="button button-soft" data-action="edit-ollama-analysis">Analyse bearbeiten</button><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div>';
+        : '<div class="button-row"><button class="button button-soft" data-action="edit-ollama-analysis">Fazit & Auffälligkeiten bearbeiten</button><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div>';
       const content = analysis.loading
         ? '<p class="ai-analysis-loading">Analyse wird lokal erstellt …</p>'
         : ui.ollamaAnalysisEditing
-          ? `<textarea class="ai-analysis-editor" data-ai-analysis-editor aria-label="KI-Analyse bearbeiten">${escapeHtml(text)}</textarea>`
-          : `<div class="ai-analysis-result">${renderAiMarkdown(text)}</div>`;
+          ? renderStructuredAiEditor(analysis)
+          : `<div class="ai-analysis-result">${renderStructuredAiAnalysis(analysis)}</div>`;
       return `<section class="panel local-ai-analysis" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(analysis.model || "KI")} aus geprüften Monatswerten. Bestätigte Zahlungen gelten als erledigt; nur Unklarheiten werden hervorgehoben.</p></div>${actions}</div><div class="panel-body">${content}</div></section>`;
     })()}
     ${unassignedN26Panel(ui.unassignedN26Transactions)}
@@ -2286,7 +2318,8 @@
     } else if (action === "analyze-month-ai") {
       const period = monthKey(ui.month);
       ui.ollamaAnalysisEditing = false;
-      ui.ollamaAnalysis = { period, loading: true, analysis: "", model: "KI" };
+      ui.closedAiAnalysisPeriod = "";
+      ui.ollamaAnalysis = { period, loading: true, summary: "", findings: [], nextSteps: [], model: "KI" };
       renderShell();
       showToast("KI startet die Analyse …");
       try {
@@ -2303,7 +2336,7 @@
         if (!reader) throw new Error("Die KI hat keine Antwort übertragen.");
         const decoder = new TextDecoder();
         let pending = "";
-        let analysis = "";
+        let analysis = { summary: "", findings: [], nextSteps: [] };
         let model = "KI";
         let lastRender = 0;
         while (true) {
@@ -2316,17 +2349,18 @@
             if (!line.trim()) continue;
             const event = JSON.parse(line);
             if (event.error) throw new Error(event.error);
-            if (event.delta) analysis += event.delta;
+            if (event.structured) analysis = normalizeAiAnalysis(event.structured);
+            else if (event.delta) analysis.summary += event.delta;
             if (event.model) model = event.model;
           }
           if (Date.now() - lastRender > 250) {
-            ui.ollamaAnalysis = { period, loading: false, analysis, model };
+            ui.ollamaAnalysis = { period, loading: false, ...analysis, model };
             renderShell();
             lastRender = Date.now();
           }
         }
-        ui.ollamaAnalysis = { period, loading: false, analysis, model };
-        data.aiAnalyses[period] = { period, analysis, model, updatedAt: new Date().toISOString() };
+        ui.ollamaAnalysis = { period, loading: false, ...analysis, model };
+        data.aiAnalyses[period] = { period, ...analysis, model, updatedAt: new Date().toISOString() };
         queueSave();
         showToast("KI-Analyse ist fertig.");
       } catch (error) {
@@ -2342,20 +2376,42 @@
       renderShell();
     } else if (action === "save-ollama-analysis") {
       const period = monthKey(ui.month);
-      const editor = root.querySelector("[data-ai-analysis-editor]");
-      const analysis = String(editor?.value || "").trim();
-      if (!analysis) {
-        showToast("Die Analyse darf nicht leer sein.");
+      const summary = String(root.querySelector("[data-ai-summary]")?.value || "").trim();
+      if (!summary) {
+        showToast("Das Kurzfazit darf nicht leer sein.");
       } else {
         const current = ui.ollamaAnalysis?.period === period ? ui.ollamaAnalysis : data.aiAnalyses?.[period] || {};
-        data.aiAnalyses[period] = { period, analysis, model: current.model || "Ollama", updatedAt: new Date().toISOString(), edited: true };
+        const findings = [...root.querySelectorAll("[data-ai-finding-index]")].map((card, index) => ({
+          id: normalizeAiAnalysis(current).findings[index]?.id || makeId("finding"),
+          title: String(card.querySelector('[data-ai-finding-field="title"]')?.value || "Auffälligkeit").trim(),
+          reference: String(card.querySelector('[data-ai-finding-field="reference"]')?.value || "").trim(),
+          detail: String(card.querySelector('[data-ai-finding-field="detail"]')?.value || "").trim(),
+          status: card.querySelector('[data-ai-finding-field="status"]')?.value || "open",
+        })).filter((finding) => finding.title || finding.detail);
+        const nextSteps = String(root.querySelector("[data-ai-next-steps]")?.value || "").split(/\r?\n/).map((step) => step.trim()).filter(Boolean);
+        data.aiAnalyses[period] = { period, summary, findings, nextSteps, model: current.model || "KI", updatedAt: new Date().toISOString(), edited: true };
         ui.ollamaAnalysis = { ...data.aiAnalyses[period], loading: false };
         ui.ollamaAnalysisEditing = false;
         queueSave();
         renderShell();
         showToast("Analyse gespeichert.");
       }
+    } else if (action === "add-ai-finding") {
+      const period = monthKey(ui.month);
+      const current = normalizeAiAnalysis(ui.ollamaAnalysis?.period === period ? ui.ollamaAnalysis : data.aiAnalyses?.[period] || {});
+      current.findings.push({ id: makeId("finding"), title: "Neue Auffälligkeit", detail: "", reference: "", status: "open" });
+      ui.ollamaAnalysis = { ...current, period, loading: false };
+      ui.ollamaAnalysisEditing = true;
+      renderShell();
+    } else if (action === "delete-ai-finding") {
+      const period = monthKey(ui.month);
+      const current = normalizeAiAnalysis(ui.ollamaAnalysis?.period === period ? ui.ollamaAnalysis : data.aiAnalyses?.[period] || {});
+      current.findings.splice(Number(button.dataset.index), 1);
+      ui.ollamaAnalysis = { ...current, period, loading: false };
+      ui.ollamaAnalysisEditing = true;
+      renderShell();
     } else if (action === "close-ollama-analysis") {
+      ui.closedAiAnalysisPeriod = monthKey(ui.month);
       ui.ollamaAnalysis = null;
       ui.ollamaAnalysisEditing = false;
       renderShell();

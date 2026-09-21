@@ -2838,6 +2838,27 @@ body {
   overflow-wrap: anywhere;
 }
 
+.ai-analysis-sections,
+.ai-analysis-form,
+.ai-findings { display: grid; gap: 16px; }
+.ai-analysis-sections > section { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.ai-analysis-sections > section:last-child { padding-bottom: 0; border-bottom: 0; }
+.ai-analysis-sections h3,
+.ai-analysis-form h3 { margin: 0 0 10px; color: var(--navy); }
+.ai-finding { padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.ai-finding-head,
+.ai-analysis-form-head,
+.ai-finding-editor-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ai-finding-head h4 { margin: 0; color: var(--navy); }
+.ai-finding-status { padding: 3px 9px; border-radius: 999px; background: var(--warning-soft); font-size: 12px; font-weight: 800; }
+.ai-finding-status.is-resolved { background: var(--success-soft); }
+.ai-finding-status.is-ignored { background: var(--surface); color: var(--muted); }
+.ai-finding-reference { color: var(--accent); font-size: 13px; font-weight: 700; }
+.ai-finding-editor { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; }
+.ai-finding-editor label,
+.ai-analysis-form > label { display: grid; gap: 6px; font-weight: 700; }
+.ai-summary-editor { min-height: 110px; }
+
 .ai-analysis-editor {
   width: 100%;
   min-height: 360px;

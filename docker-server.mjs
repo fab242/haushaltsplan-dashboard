@@ -338,6 +338,22 @@ function cleanOllamaAnalysisPayload(payload) {
   };
 }
 
+function cleanAiAnalysisResult(value) {
+  const allowedStatuses = new Set(["open", "resolved", "ignored"]);
+  return {
+    summary: String(value?.summary || "").trim().slice(0, 4000),
+    findings: (Array.isArray(value?.findings) ? value.findings : []).slice(0, 30).map((finding, index) => ({
+      id: String(finding?.id || `finding-${index + 1}`).trim().slice(0, 80),
+      title: String(finding?.title || "Auffälligkeit").trim().slice(0, 160),
+      detail: String(finding?.detail || "").trim().slice(0, 1200),
+      reference: String(finding?.reference || "").trim().slice(0, 240),
+      status: allowedStatuses.has(String(finding?.status || "")) ? String(finding.status) : "open",
+    })).filter((finding) => finding.title || finding.detail),
+    nextSteps: (Array.isArray(value?.nextSteps) ? value.nextSteps : []).slice(0, 10)
+      .map((step) => String(step || "").trim().slice(0, 400)).filter(Boolean),
+  };
+}
+
 function selectedAiProviders() {
   const config = activeAiConfig();
   const available = [];
@@ -360,7 +376,7 @@ async function requestAiProvider(provider, prompt, { json = false, timeoutMs = 1
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
       signal: AbortSignal.timeout(timeoutMs),
-      body: JSON.stringify({ model: config.model, input: prompt, store: false, max_output_tokens: json ? 4000 : 2000 }),
+      body: JSON.stringify({ model: config.model, input: prompt, store: false, max_output_tokens: json ? 4000 : 2000, ...(json ? { text: { format: { type: "json_object" } } } : {}) }),
     });
     const result = await upstream.json().catch(() => ({}));
     const output = openAiOutputText(result);
@@ -409,6 +425,27 @@ function parseAiJsonOutput(value) {
   }
 }
 
+async function completeJsonWithAi(prompt, { validate = () => true, timeoutMs = 180_000 } = {}) {
+  const providers = selectedAiProviders();
+  if (!providers.length) {
+    const error = new Error("Kein einsatzbereiter KI-Anbieter konfiguriert. Bitte ChatGPT oder Ollama im Adminpanel aktivieren.");
+    error.statusCode = 503;
+    throw error;
+  }
+  const errors = [];
+  for (const provider of providers) {
+    try {
+      const completion = await requestAiProvider(provider, prompt, { json: true, timeoutMs });
+      const data = parseAiJsonOutput(completion.text);
+      if (!validate(data)) throw new Error("Die Antwort ist unvollständig oder entspricht nicht dem erwarteten Format.");
+      return { ...completion, data };
+    } catch (error) { errors.push(`${provider === "openai" ? "ChatGPT" : "Ollama"}: ${error.message}`); }
+  }
+  const error = new Error(errors.join(" · ") || "Die KI lieferte keine verwertbare Antwort.");
+  error.statusCode = 502;
+  throw error;
+}
+
 async function autoClassifyN26Expenses() {
   if (!selectedAiProviders().length) return { updated: 0, skipped: "disabled" };
   const total = { updated: 0, categorized: 0, fixedMatched: 0, loanMatched: 0, considered: 0, passes: 0, events: [] };
@@ -416,25 +453,36 @@ async function autoClassifyN26Expenses() {
     for (let pass = 0; pass < 10; pass += 1) {
       const batch = await database.listN26CategorizationCandidates({ limit: 80 });
       if (!batch.items.length) return total.updated ? total : { ...total, skipped: "empty" };
+      if (!batch.categories.length) return { ...total, error: "In den Stammdaten ist keine Kategorie außer „Sonstiges“ hinterlegt." };
       const prompt = [
         "Verwalte diese deutschen Bankausgaben anhand der angebotenen Stammdaten.",
         "Antworte ausschließlich als JSON-Objekt mit dem Feld assignments.",
-        "Jeder Eintrag hat transactionId, kind und confidence zwischen 0 und 1.",
+        "Erzeuge für ausnahmslos jede gelieferte transactionId genau einen Eintrag mit kind und confidence zwischen 0 und 1.",
         "Eindeutige Fixkosten: kind=fixed_cost und fixedCostId aus fixedCosts.",
         "Eindeutige Kreditraten: kind=loan und loanId aus loans.",
-        "Fixkosten oder Kredite nur bei klarer Übereinstimmung von Empfänger oder Buchungstext wählen; ein ähnlicher Betrag allein genügt nicht.",
+        "Fixkosten oder Kredite nur bei klarer Übereinstimmung mit den angebotenen Stammdaten wählen.",
         "Alle übrigen Ausgaben: kind=category und category aus der erlaubten Liste.",
         "Erfinde weder Fixkosten-IDs noch Kategorien. Erfinde auch keine Kredit-IDs.",
         "Bei Unsicherheit kategorisiere die Ausgabe, statt Fixkosten oder Kredit zu schließen.",
         `Erlaubte Kategorien: ${JSON.stringify(batch.categories)}`,
         `Ausgaben: ${JSON.stringify(batch.items)}`,
       ].join("\n");
-      const completion = await completeWithAi(prompt, { json: true, timeoutMs: 180_000 });
-      const parsed = parseAiJsonOutput(completion.text);
       const allowedIds = new Set(batch.items.map((item) => item.transactionId));
-      const allowedCategories = new Set(batch.categories);
+      const completion = await completeJsonWithAi(prompt, {
+        timeoutMs: 180_000,
+        validate: (value) => {
+          const rows = Array.isArray(value) ? value : value?.assignments;
+          return Array.isArray(rows) && new Set(rows.map((row) => String(row?.transactionId || ""))).size >= allowedIds.size
+            && [...allowedIds].every((id) => rows.some((row) => String(row?.transactionId || "") === id));
+        },
+      });
+      const parsed = completion.data;
+      const canonicalCategories = new Map(batch.categories.map((category) => [String(category).trim().toLocaleLowerCase("de"), String(category)]));
       const itemsById = new Map(batch.items.map((item) => [item.transactionId, item]));
-      const assignments = (Array.isArray(parsed) ? parsed : parsed.assignments || []).filter((assignment) => {
+      const assignments = (Array.isArray(parsed) ? parsed : parsed.assignments || []).map((assignment) => {
+        const canonicalCategory = canonicalCategories.get(String(assignment?.category || "").trim().toLocaleLowerCase("de"));
+        return { ...assignment, ...(canonicalCategory ? { category: canonicalCategory } : {}), confidence: Number.isFinite(Number(assignment?.confidence)) ? Number(assignment.confidence) : 0.7 };
+      }).filter((assignment) => {
         const transactionId = String(assignment?.transactionId || "");
         const item = itemsById.get(transactionId);
         if (!allowedIds.has(transactionId)) return false;
@@ -442,8 +490,7 @@ async function autoClassifyN26Expenses() {
           && (item?.fixedCosts || []).some((fixedCost) => fixedCost.id === String(assignment?.fixedCostId || ""));
         if (String(assignment?.kind || "") === "loan") return Number(assignment?.confidence) >= 0.8
           && (item?.loans || []).some((loan) => loan.id === String(assignment?.loanId || ""));
-        return String(assignment?.kind || "") === "category" && allowedCategories.has(String(assignment?.category || ""))
-          && Number(assignment?.confidence) >= 0.6;
+        return String(assignment?.kind || "") === "category" && canonicalCategories.has(String(assignment?.category || "").trim().toLocaleLowerCase("de"));
       });
       const applied = await database.applyN26ExpenseCategories(assignments.map((assignment) => ({ ...assignment, provider: completion.provider, model: completion.model })));
       total.considered += batch.items.length;
@@ -708,9 +755,11 @@ async function handleRequest(request, response) {
       const payload = cleanOllamaAnalysisPayload(await readRequestJson(request));
       const prompt = [
         "Du analysierst eine anonymisierte Monatsübersicht eines privaten Haushalts.",
-        "Antworte auf Deutsch, sachlich und kurz in Markdown mit genau diesen Abschnitten:",
-        "1. Kurzfazit, 2. Auffälligkeiten, 3. Kategorien, 4. Nächste Schritte.",
-        "Verwende normales Markdown ohne vorangestellte Backslashes.",
+        "Antworte ausschließlich als JSON-Objekt mit summary, findings und nextSteps.",
+        "summary ist ein kurzes sachliches Fazit als Text.",
+        "findings ist eine Liste einzelner Auffälligkeiten mit id, title, detail, reference und status=open.",
+        "reference nennt nur dann eine konkrete Buchung mit Datum oder Bezeichnung, wenn die Daten sie enthalten.",
+        "nextSteps ist eine kurze Liste unverbindlicher nächster Prüfschritte.",
         "Nenne nur Beobachtungen und unverbindliche Vorschläge. Erfinde keine Daten.",
         "Behandle Kreditraten mit paid=true als bestätigt eingezogen und erledigt. Führe sie weder als fehlend noch als Unklarheit auf.",
         "Dokumentiere bei Krediten ausschließlich echte Unklarheiten, also Einträge mit paid=false oder widersprüchlichen Istwerten.",
@@ -720,14 +769,18 @@ async function handleRequest(request, response) {
         "Die folgenden Daten enthalten nur aggregierte Monatswerte und Kategorien:",
         JSON.stringify(payload),
       ].join("\n");
-      const completion = await completeWithAi(prompt, { timeoutMs: 600_000 });
+      const completion = await completeJsonWithAi(prompt, {
+        timeoutMs: 600_000,
+        validate: (value) => typeof value?.summary === "string" && Array.isArray(value?.findings) && Array.isArray(value?.nextSteps),
+      });
+      const structured = cleanAiAnalysisResult(completion.data);
       response.writeHead(200, {
         "Content-Type": "application/x-ndjson; charset=utf-8",
         "Cache-Control": "no-store",
         "X-Accel-Buffering": "no",
       });
       const emit = (message) => response.write(`${JSON.stringify(message)}\n`);
-      emit({ delta: completion.text });
+      emit({ structured, model: completion.model, provider: completion.provider, period: payload.period });
       emit({ done: true, model: completion.model, provider: completion.provider, period: payload.period });
       response.end();
     } catch (error) {

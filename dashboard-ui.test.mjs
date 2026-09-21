@@ -166,6 +166,13 @@ test("KI-Analyse berücksichtigt bestätigte Fixkosten und zeigt nur unklare Aus
   assert.match(server, /Behandle Fixkosten mit paid=true ebenfalls als bestätigt eingezogen und erledigt/);
   assert.match(server, /kind=fixed_cost und fixedCostId aus fixedCosts/);
   assert.match(server, /Erfinde weder Fixkosten-IDs noch Kategorien/);
+  assert.match(server, /Antworte ausschließlich als JSON-Objekt mit summary, findings und nextSteps/);
+  assert.match(app, /data-ai-summary/);
+  assert.match(app, /data-ai-finding-field="detail"/);
+  assert.match(app, /data-action="add-ai-finding"/);
+  assert.match(app, /data-action="delete-ai-finding"/);
+  assert.match(app, /closedAiAnalysisPeriod = monthKey\(ui\.month\)/);
+  assert.doesNotMatch(app, /data-ai-analysis-editor/);
 });
 
 test("KI-Automatik läuft im Hintergrund, protokolliert Änderungen und bereinigt die Prognose", () => {

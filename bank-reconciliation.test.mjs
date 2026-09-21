@@ -756,7 +756,7 @@ test("bezahlte weitere Ausgabe ohne N26-Kennung wird anhand Betrag und Stammdate
   ];
   data.months["2026-09"] = {
     actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} }, manualIncome: [],
-    manualExpenses: [{ id: "manual-support", date: "2026-09-01", name: "Beispiel Empfaenger", note: "Unterhalt Beispiel", amount: 706.5, actual: 706.5, category: "Sonstiges", status: "Bezahlt" }],
+    manualExpenses: [{ id: "manual-support", date: "2026-09-01", name: "Abweichender Empfaenger", note: "", amount: 706.5, actual: 706.5, category: "Sonstiges", status: "Bezahlt" }],
     notes: "",
   };
   const result = cleanupN26FixedCostDuplicates(data, "2026-09-20T14:00:00.000Z");

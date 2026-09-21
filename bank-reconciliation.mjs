@@ -977,19 +977,25 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
         remittance: expense.note,
         amount: -(Number(expense.actual ?? expense.amount) || 0),
       };
-      const strongCandidates = (data.fixedCosts || []).filter((fixedCost) => {
+      const eligibleCandidates = (data.fixedCosts || []).filter((fixedCost) => {
         if (!isFixedCostDue(fixedCost, Number(period[1]), Number(period[2]))) return false;
         const record = month?.actuals?.fixed?.[fixedCost.id] || {};
         const sameBankingTransaction = expense.bankingTransactionId
           && String(record.bankingTransactionId || "") === String(expense.bankingTransactionId);
         if ((record.status === "Bezahlt" || record.paymentDate || record.bankingTransactionId) && !sameBankingTransaction) return false;
+        return true;
+      });
+      const strongCandidates = eligibleCandidates.filter((fixedCost) => {
         const fixedNameText = text(fixedCost.name);
         const directNameMatch = fixedNameText.length >= 6
           && (expenseNameText.includes(fixedNameText) || fixedNameText.includes(expenseNameText));
         return directNameMatch || textMatches(fixedCost, transaction);
       });
-      const exactAmountCandidates = strongCandidates.filter((fixedCost) => cents(fixedCost.amount) === cents(expense.actual ?? expense.amount));
-      const candidates = exactAmountCandidates.length === 1 ? exactAmountCandidates : strongCandidates;
+      const strongAmountCandidates = strongCandidates.filter((fixedCost) => cents(fixedCost.amount) === cents(expense.actual ?? expense.amount));
+      const uniqueAmountCandidates = eligibleCandidates.filter((fixedCost) => cents(fixedCost.amount) === cents(expense.actual ?? expense.amount));
+      const candidates = strongAmountCandidates.length === 1 ? strongAmountCandidates
+        : strongCandidates.length === 1 ? strongCandidates
+          : uniqueAmountCandidates.length === 1 ? uniqueAmountCandidates : [];
       if (candidates.length !== 1) {
         kept.push(expense);
         continue;
