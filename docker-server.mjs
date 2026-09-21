@@ -462,23 +462,34 @@ async function autoClassifyN26Expenses() {
         "Eindeutige Kreditraten: kind=loan und loanId aus loans.",
         "Fixkosten oder Kredite nur bei klarer Übereinstimmung mit den angebotenen Stammdaten wählen.",
         "Alle übrigen Ausgaben: kind=category und category aus der erlaubten Liste.",
+        "Nutze für die Kategorieentscheidung vorrangig bookingText (den originalen N26-Buchungstext), danach counterparty und name.",
+        "Jede Ausgabe, die weder Fixkosten noch Kreditrate ist, muss einer erlaubten Kategorie ungleich Sonstiges zugeordnet werden – auch bei geringer Sicherheit.",
         "Erfinde weder Fixkosten-IDs noch Kategorien. Erfinde auch keine Kredit-IDs.",
         "Bei Unsicherheit kategorisiere die Ausgabe, statt Fixkosten oder Kredit zu schließen.",
         `Erlaubte Kategorien: ${JSON.stringify(batch.categories)}`,
         `Ausgaben: ${JSON.stringify(batch.items)}`,
       ].join("\n");
       const allowedIds = new Set(batch.items.map((item) => item.transactionId));
+      const canonicalCategories = new Map(batch.categories.map((category) => [String(category).trim().toLocaleLowerCase("de"), String(category)]));
+      const itemsById = new Map(batch.items.map((item) => [item.transactionId, item]));
       const completion = await completeJsonWithAi(prompt, {
         timeoutMs: 180_000,
         validate: (value) => {
           const rows = Array.isArray(value) ? value : value?.assignments;
           return Array.isArray(rows) && new Set(rows.map((row) => String(row?.transactionId || ""))).size >= allowedIds.size
-            && [...allowedIds].every((id) => rows.some((row) => String(row?.transactionId || "") === id));
+            && [...allowedIds].every((id) => rows.some((row) => {
+              if (String(row?.transactionId || "") !== id) return false;
+              const item = itemsById.get(id);
+              if (String(row?.kind || "") === "fixed_cost") return Number(row?.confidence) >= 0.8
+                && (item?.fixedCosts || []).some((fixedCost) => fixedCost.id === String(row?.fixedCostId || ""));
+              if (String(row?.kind || "") === "loan") return Number(row?.confidence) >= 0.8
+                && (item?.loans || []).some((loan) => loan.id === String(row?.loanId || ""));
+              return String(row?.kind || "") === "category"
+                && canonicalCategories.has(String(row?.category || "").trim().toLocaleLowerCase("de"));
+            }));
         },
       });
       const parsed = completion.data;
-      const canonicalCategories = new Map(batch.categories.map((category) => [String(category).trim().toLocaleLowerCase("de"), String(category)]));
-      const itemsById = new Map(batch.items.map((item) => [item.transactionId, item]));
       const assignments = (Array.isArray(parsed) ? parsed : parsed.assignments || []).map((assignment) => {
         const canonicalCategory = canonicalCategories.get(String(assignment?.category || "").trim().toLocaleLowerCase("de"));
         return { ...assignment, ...(canonicalCategory ? { category: canonicalCategory } : {}), confidence: Number.isFinite(Number(assignment?.confidence)) ? Number(assignment.confidence) : 0.7 };

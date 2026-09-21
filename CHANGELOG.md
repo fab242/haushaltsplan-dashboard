@@ -5,6 +5,19 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-09-21
+
+### Behoben
+
+- Bereits bezahlte Fixkosten entfernen ihre zusätzlich importierten N26-Duplikate zuverlässig aus „Weitere Ausgaben“.
+- Gültige KI-Kategorien aus den Stammdaten werden auch bei geringer Modellkonfidenz gespeichert, statt unbemerkt verworfen zu werden.
+- Unvollständige oder ungültige Klassifizierungen lösen den nächsten konfigurierten KI-Anbieter aus.
+
+### Geändert
+
+- Der originale N26-Buchungstext wird als eigenes Feld an die KI übergeben und hat bei der Kategorieentscheidung Vorrang vor Empfänger und Kurzbezeichnung.
+- Alle nicht als Fixkosten oder Kreditraten erkannten Buchungen müssen einer in den Stammdaten hinterlegten Kategorie ungleich „Sonstiges“ zugeordnet werden.
+
 ## [1.3.99] - 2026-09-21
 
 ### Behoben

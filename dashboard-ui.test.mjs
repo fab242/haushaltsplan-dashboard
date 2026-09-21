@@ -166,6 +166,8 @@ test("KI-Analyse berücksichtigt bestätigte Fixkosten und zeigt nur unklare Aus
   assert.match(server, /Behandle Fixkosten mit paid=true ebenfalls als bestätigt eingezogen und erledigt/);
   assert.match(server, /kind=fixed_cost und fixedCostId aus fixedCosts/);
   assert.match(server, /Erfinde weder Fixkosten-IDs noch Kategorien/);
+  assert.match(server, /vorrangig bookingText \(den originalen N26-Buchungstext\)/);
+  assert.match(server, /muss einer erlaubten Kategorie ungleich Sonstiges zugeordnet werden/);
   assert.match(server, /Antworte ausschließlich als JSON-Objekt mit summary, findings und nextSteps/);
   assert.match(app, /data-ai-summary/);
   assert.match(app, /data-ai-finding-field="detail"/);

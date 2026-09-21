@@ -691,7 +691,8 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
         month: monthKey,
         date: String(expense.date || ""),
         name: String(expense.name || "").slice(0, 120),
-        note: String(expense.note || "").slice(0, 300),
+        counterparty: String(expense.bankingCounterparty || expense.name || "").slice(0, 120),
+        bookingText: String(expense.note || "").slice(0, 500),
         account: String(expense.bankingAccount || "").slice(0, 80),
         amount: Number(expense.actual ?? expense.amount ?? 0),
         fixedCosts,
@@ -799,7 +800,7 @@ export function applyN26ExpenseClassifications(source, assignments, classifiedAt
       }
 
       const category = String(assignment.category || "");
-      if (String(assignment.kind || "") === "category" && Number(assignment.confidence) >= 0.6
+      if (String(assignment.kind || "") === "category"
         && categories.has(category) && category !== "Sonstiges") {
         expense.category = category;
         expense.categorySource = aiSource;
@@ -976,14 +977,10 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
         remittance: expense.note,
         amount: -(Number(expense.actual ?? expense.amount) || 0),
       };
-      const eligibleCandidates = (data.fixedCosts || []).filter((fixedCost) => {
-        if (!isFixedCostDue(fixedCost, Number(period[1]), Number(period[2]))) return false;
-        const record = month?.actuals?.fixed?.[fixedCost.id] || {};
-        const sameBankingTransaction = expense.bankingTransactionId
-          && String(record.bankingTransactionId || "") === String(expense.bankingTransactionId);
-        if ((record.status === "Bezahlt" || record.paymentDate || record.bankingTransactionId) && !sameBankingTransaction) return false;
-        return true;
-      });
+      // Auch bereits als bezahlt markierte Fixkosten einbeziehen: Die zusätzliche Zeile unter
+      // „Weitere Ausgaben“ ist dann ein Duplikat und muss trotzdem entfernt werden.
+      const eligibleCandidates = (data.fixedCosts || []).filter((fixedCost) =>
+        isFixedCostDue(fixedCost, Number(period[1]), Number(period[2])));
       const strongCandidates = eligibleCandidates.filter((fixedCost) => {
         const fixedNameText = text(fixedCost.name);
         const directNameMatch = fixedNameText.length >= 6
@@ -1005,14 +1002,14 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
       const existing = month.actuals.fixed[fixedCost.id] || {};
       month.actuals.fixed[fixedCost.id] = {
         ...existing,
-        actual: Math.abs(Number(expense.actual ?? expense.amount) || 0),
+        actual: existing.actual ?? Math.abs(Number(expense.actual ?? expense.amount) || 0),
         status: "Bezahlt",
-        paymentDate: String(expense.date || ""),
-        bankingProvider: String(expense.bankingProvider || "Manuell"),
-        bankingTransactionId: String(expense.bankingTransactionId || ""),
+        paymentDate: String(existing.paymentDate || expense.date || ""),
+        bankingProvider: String(existing.bankingProvider || expense.bankingProvider || "Manuell"),
+        bankingTransactionId: String(existing.bankingTransactionId || expense.bankingTransactionId || ""),
         ...(expense.bankingTransactionId ? {} : { sourceExpenseId: String(expense.id || "") }),
-        bankingAccount: String(expense.bankingAccount || fixedCost.account || ""),
-        bankingCounterparty: String(expense.name || ""),
+        bankingAccount: String(existing.bankingAccount || expense.bankingAccount || fixedCost.account || ""),
+        bankingCounterparty: String(existing.bankingCounterparty || expense.bankingCounterparty || expense.name || ""),
         bankingMatchedAt: cleanedAt,
         bankingMatchSource: "master-data",
       };

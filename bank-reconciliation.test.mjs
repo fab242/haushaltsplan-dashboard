@@ -676,6 +676,8 @@ test("KI-Prüfung erhält nur offene Fixkosten und Kategorien aus den Stammdaten
   assert.equal(batch.items.length, 1);
   assert.deepEqual(batch.items[0].fixedCosts.map((item) => item.id), ["support"]);
   assert.equal(batch.items[0].fixedCosts[0].bankMatch, "Empfaenger Beispiel");
+  assert.equal(batch.items[0].bookingText, "Unterhalt September");
+  assert.equal(batch.items[0].counterparty, "Empfaenger Beispiel");
 });
 
 test("eindeutige KI-Zuordnung verschiebt eine laufende Ausgabe zu den Fixkosten", () => {
@@ -779,9 +781,33 @@ test("KI kategorisiert auch sonstige Ausgaben ohne N26-Metadaten", () => {
   assert.equal(batch.items.length, 1);
   assert.equal(batch.items[0].transactionId, "manual-expense:2026-09:manual-shop");
   const result = applyN26ExpenseClassifications(data, [{
-    transactionId: batch.items[0].transactionId, kind: "category", category: "Einkauf", confidence: 0.91, provider: "openai",
+    transactionId: batch.items[0].transactionId, kind: "category", category: "Einkauf", confidence: 0.25, provider: "openai",
   }]);
   assert.equal(result.categorized, 1);
   assert.equal(result.data.months["2026-09"].manualExpenses[0].category, "Einkauf");
   assert.equal(result.data.months["2026-09"].manualExpenses[0].categorySource, "openai");
+});
+
+test("bereits bezahlte Fixkosten entfernen eine zusätzliche N26-Duplikatzeile", () => {
+  const data = household();
+  data.fixedCosts = [
+    { id: "support-a", name: "Planposten A", amount: 585.5, frequency: "monthly" },
+    { id: "support-b", name: "Planposten B", amount: 706.5, frequency: "monthly" },
+  ];
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: {
+      "support-a": { actual: 585.5, status: "Bezahlt", paymentDate: "2026-09-01" },
+      "support-b": { actual: 706.5, status: "Bezahlt", paymentDate: "2026-09-01" },
+    }, loans: {}, oneOffExpenses: {} },
+    manualIncome: [],
+    manualExpenses: [
+      { id: "duplicate-a", date: "2026-09-01", name: "Abweichender Empfaenger", note: "N26 Text A", amount: 585.5, actual: 585.5, category: "Sonstiges", status: "Bezahlt", bankingTransactionId: "n26-a" },
+      { id: "duplicate-b", date: "2026-09-01", name: "Noch ein Empfaenger", note: "N26 Text B", amount: 706.5, actual: 706.5, category: "Sonstiges", status: "Bezahlt", bankingTransactionId: "n26-b" },
+    ], notes: "",
+  };
+  const result = cleanupN26FixedCostDuplicates(data, "2026-09-21T08:00:00.000Z");
+  assert.equal(result.cleaned, 2);
+  assert.equal(result.data.months["2026-09"].manualExpenses.length, 0);
+  assert.equal(result.data.months["2026-09"].actuals.fixed["support-a"].bankingTransactionId, "n26-a");
+  assert.equal(result.data.months["2026-09"].actuals.fixed["support-b"].bankingTransactionId, "n26-b");
 });
