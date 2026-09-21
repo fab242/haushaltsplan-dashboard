@@ -22,6 +22,11 @@ if docker ps -a --format '{{.Names}}' | grep -qx 'haushaltsplan-mcp'; then
   docker rm -f haushaltsplan-mcp >/dev/null
 fi
 
+rm -f \
+  "$SCRIPT_DIR/mcp-server.mjs" \
+  "$SCRIPT_DIR/home-assistant-events.mjs" \
+  "$SCRIPT_DIR/home-assistant-summary.mjs"
+
 mkdir -p config data secrets
 chmod 700 secrets 2>/dev/null || true
 

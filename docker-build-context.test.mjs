@@ -23,5 +23,8 @@ test("MCP und Home Assistant sind vollständig entfernt und Altcontainer werden 
   assert.equal((server.match(/HOME_ASSISTANT_ORIGIN/g) || []).length, 2);
   assert.doesNotMatch(settings, /HOME_ASSISTANT_ORIGIN/);
   assert.match(installer, /docker rm -f haushaltsplan-mcp/);
+  assert.match(installer, /"\$SCRIPT_DIR\/mcp-server\.mjs"/);
+  assert.match(installer, /"\$SCRIPT_DIR\/home-assistant-events\.mjs"/);
+  assert.match(installer, /"\$SCRIPT_DIR\/home-assistant-summary\.mjs"/);
   assert.match(installer, /up -d --force-recreate --remove-orphans/);
 });

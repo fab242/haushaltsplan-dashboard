@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-09-21
+
+### Geändert
+
+- Das Unraid-Update entfernt zusätzlich eventuell noch vorhandene MCP- und Home-Assistant-Dateien aus älteren, per ZIP überschriebenen Installationen.
+
 ## [1.4.3] - 2026-09-21
 
 ### Entfernt
