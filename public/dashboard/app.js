@@ -1173,6 +1173,12 @@
   }
 
   function configuredBankAccountName(item) {
+    // Ohne tatsächlich zugeordnete Bankbuchung gilt das in den Stammdaten
+    // geplante Konto. Erst nach Zahlungseingang wird der eigene Name des
+    // realen Empfängerkontos aus der Bankkonto-Konfiguration angezeigt.
+    if (!String(item.bankingTransactionId || "").trim()) {
+      return String(item.account || "–");
+    }
     const banking = ui.banking || {};
     const accounts = Array.isArray(banking.accounts) ? banking.accounts : [];
     const transactions = Array.isArray(banking.transactions) ? banking.transactions : [];

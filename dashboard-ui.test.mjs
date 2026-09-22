@@ -97,6 +97,8 @@ test("Einnahmen und weitere Ausgaben zeigen Betragsspalten ohne Eingangsspalte",
   assert.doesNotMatch(app, /data-label="Beschreibung">\$\{manual \? `<input/);
   assert.match(app, /const accountName = configuredBankAccountName\(item\)/);
   assert.match(app, /function configuredBankAccountName/);
+  assert.match(app, /if \(!String\(item\.bankingTransactionId \|\| ""\)\.trim\(\)\)/);
+  assert.match(app, /return String\(item\.account \|\| "–"\)/);
   assert.match(app, /account\?\.custom_name \|\| account\?\.display_name \|\| transaction\?\.account_name/);
   assert.match(app, /const amountEditable = manual && !isBankManagedEntry\(item\)/);
   assert.match(app, /data-label="Betrag">\$\{amountEditable \? actualInput/);

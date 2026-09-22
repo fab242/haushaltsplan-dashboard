@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.12] - 2026-09-22
+
+### Behoben
+
+- Noch offene regelmäßige Einnahmen zeigen wieder das in den Stammdaten geplante Konto. Der eigene Bankkontoname wird erst nach einem tatsächlich zugeordneten Zahlungseingang verwendet.
+
 ## [1.4.11] - 2026-09-22
 
 ### Geändert
@@ -399,7 +405,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.11...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.12...HEAD
+[1.4.12]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.11...v1.4.12
 [1.4.11]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.10...v1.4.11
 [1.4.10]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.9...v1.4.10
 [1.4.9]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.8...v1.4.9
