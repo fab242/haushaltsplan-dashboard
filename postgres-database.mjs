@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import pg from "pg";
 import { DashboardDatabase as SQLiteDashboardDatabase, validateDashboardData } from "./database.mjs";
-import { appendAutomationEvents, applyN26ExpenseClassifications, cleanupN26FixedCostDuplicates, importUnmatchedN26Expenses, importUnmatchedN26Income, n26ExpenseClassificationBatch, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments, replaceMonthExpensesWithN26 } from "./bank-reconciliation.mjs";
+import { appendAutomationEvents, applyN26ExpenseClassifications, cleanupN26FixedCostDuplicates, importUnmatchedN26Expenses, importUnmatchedN26Income, n26ExpenseClassificationBatch, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments } from "./bank-reconciliation.mjs";
 import { mergePlanningAccounts } from "./bank-account-sync.mjs";
 import { migrateFixedCostSchedules } from "./fixed-cost-schedule.mjs";
 import { migrateIncomeBankMatches, migrateLoanBankMatches } from "./loan-bank-match.mjs";
@@ -360,6 +360,35 @@ export class PostgresDashboardDatabase {
     const data = result.rows[0]?.data;
     if (!validateDashboardData(data)) throw new Error("PostgreSQL enthält keine gültigen Haushaltsplan-Daten.");
     return data;
+  }
+
+  async writeIfVersion(candidate, expectedUpdatedAt = "") {
+    if (!validateDashboardData(candidate)) throw new Error("Die Haushaltsplan-Daten sind ungültig.");
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const state = await client.query("SELECT data FROM haushaltsplan_state WHERE id = 1 FOR UPDATE");
+      const current = state.rows[0]?.data;
+      if (expectedUpdatedAt && String(current?.updatedAt || "") !== String(expectedUpdatedAt)) {
+        await client.query("ROLLBACK");
+        return { conflict: true, data: current };
+      }
+      const loanMigration = migrateLoanBankMatches(candidate);
+      const incomeMigration = migrateIncomeBankMatches(loanMigration.data);
+      const cleanup = cleanupN26FixedCostDuplicates(incomeMigration.data);
+      await client.query(`
+        UPDATE haushaltsplan_state
+        SET data = $1::jsonb, schema_version = $2, updated_at = CURRENT_TIMESTAMP
+        WHERE id = 1
+      `, [JSON.stringify(cleanup.data), SCHEMA_VERSION]);
+      await client.query("COMMIT");
+      return { data: cleanup.data, cleaned: cleanup.cleaned, matches: cleanup.matches };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async listN26CategorizationCandidates({ limit = 80 } = {}) {
@@ -876,59 +905,6 @@ export class PostgresDashboardDatabase {
         duplicatesMoved: duplicateCleanup.cleaned,
         removedInternalIncome,
         mergedDuplicateIncome,
-      };
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => {});
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
-  async replaceMonthExpensesFromN26({ year, month }) {
-    const targetYear = Number(year);
-    const targetMonth = Number(month);
-    if (!Number.isInteger(targetYear) || targetYear < 2020 || targetYear > 2100
-      || !Number.isInteger(targetMonth) || targetMonth < 1 || targetMonth > 12) {
-      throw new Error("Ungültiger Zielmonat für den N26-Ausgabenimport.");
-    }
-    const monthKey = `${targetYear}-${String(targetMonth).padStart(2, "0")}`;
-    const client = await this.pool.connect();
-    try {
-      await client.query("BEGIN");
-      const state = await client.query("SELECT data FROM haushaltsplan_state WHERE id = 1 FOR UPDATE");
-      const transactions = await client.query(`
-        SELECT t.external_id, t.account_uid, t.booking_date::text AS booking_date, t.value_date::text AS value_date,
-               t.amount::float8 AS amount, t.currency, t.status, t.counterparty, t.remittance, t.mandate_reference,
-               a.provider_name, COALESCE(NULLIF(a.custom_name, ''), a.display_name) AS account_name
-        FROM haushaltsplan_banking_transaction t
-        JOIN haushaltsplan_banking_account a ON a.account_uid = t.account_uid
-        WHERE LOWER(a.provider_name) LIKE 'n26%'
-          AND COALESCE(t.booking_date, t.value_date) >= ($1::date - INTERVAL '2 days')
-          AND COALESCE(t.booking_date, t.value_date) < ($1::date + INTERVAL '1 month 2 days')
-        ORDER BY COALESCE(t.booking_date, t.value_date), t.id
-      `, [`${monthKey}-01`]);
-      const fixedReconciliation = reconcileN26FixedCosts(state.rows[0]?.data, transactions.rows);
-      const loanReconciliation = reconcileN26LoanPayments(fixedReconciliation.data, transactions.rows);
-      const result = replaceMonthExpensesWithN26(loanReconciliation.data, transactions.rows, {
-        year: targetYear,
-        month: targetMonth,
-      });
-      await client.query(`
-        UPDATE haushaltsplan_state
-        SET data = $1::jsonb, schema_version = $2, updated_at = CURRENT_TIMESTAMP
-        WHERE id = 1
-      `, [JSON.stringify(result.data), SCHEMA_VERSION]);
-      await client.query("COMMIT");
-      return {
-        month: result.month,
-        removed: result.removed,
-        imported: result.imported,
-        excludedFixedCosts: result.excludedFixedCosts,
-        excludedLoanPayments: result.excludedLoanPayments,
-        excludedInternalTransfers: result.excludedInternalTransfers,
-        matchedFixedCosts: fixedReconciliation.matched,
-        matchedLoanPayments: loanReconciliation.matched,
       };
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});

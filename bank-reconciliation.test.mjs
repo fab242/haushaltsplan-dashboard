@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyN26ExpenseClassifications, categoryFromN26BookingText, cleanupN26FixedCostDuplicates, importUnmatchedN26Income, n26ExpenseClassificationBatch, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments, replaceMonthExpensesWithN26 } from "./bank-reconciliation.mjs";
+import { applyN26ExpenseClassifications, categoryFromN26BookingText, cleanupN26FixedCostDuplicates, importUnmatchedN26Income, n26ExpenseClassificationBatch, reconcileN26FixedCosts, reconcileN26Income, reconcileN26LoanPayments } from "./bank-reconciliation.mjs";
 
 function household() {
   return {
@@ -393,107 +393,6 @@ test("Rundfunkbeitrag wird über den Beitragsservice auch bei abweichendem Betra
   assert.equal(result.data.months["2026-08"].actuals.fixed.broadcast.bankingTransactionId, "broadcast-payment");
 });
 
-test("Rundfunkbeitrag wird unabhängig vom Planmonat aus Weitere Ausgaben herausgehalten", () => {
-  const data = household();
-  data.fixedCosts = [{
-    id: "broadcast",
-    name: "Rundfunk ARD, ZDF, DRadio",
-    account: "Haushaltskonto",
-    amount: 55.08,
-    frequency: "quarterly",
-    firstDue: "2026-07",
-  }];
-  const result = replaceMonthExpensesWithN26(data, [transaction({
-    external_id: "broadcast-august",
-    amount: -55.08,
-    counterparty: "ARD ZDF Deutschlandradio Beitragsservice",
-  })], { year: 2026, month: 8 });
-  assert.equal(result.excludedFixedCosts, 1);
-  assert.equal(result.imported, 0);
-});
-
-test("August-Ausgaben werden durch N26-Abgänge ersetzt und Fixkostenumsätze ausgeschlossen", () => {
-  const data = household();
-  data.categories = ["Einkauf", "Sonstiges"];
-  data.months["2026-08"] = {
-    actuals: {
-      income: {}, loans: {}, oneOffExpenses: {},
-      fixed: { rent: { actual: 655, status: "Bezahlt", bankingTransactionId: "fixed-transaction" } },
-    },
-    manualIncome: [],
-    manualExpenses: [{ id: "old", name: "Alter Eintrag", amount: 12 }],
-    notes: "",
-  };
-  const result = replaceMonthExpensesWithN26(data, [
-    transaction({ external_id: "fixed-transaction" }),
-    transaction({ external_id: "shop", amount: -23.45, counterparty: "Drogerie", remittance: "Kartenzahlung" }),
-    transaction({ external_id: "credit", amount: 50, counterparty: "Gutschrift" }),
-    transaction({ external_id: "september", booking_date: "2026-09-01", amount: -8 }),
-  ], { year: 2026, month: 8, importedAt: "2026-08-20T21:00:00.000Z" });
-  assert.equal(result.removed, 1);
-  assert.equal(result.imported, 1);
-  assert.equal(result.excludedFixedCosts, 1);
-  assert.deepEqual(result.data.months["2026-08"].manualExpenses[0], {
-    id: "n26-expense-shop",
-    date: "2026-08-20",
-    name: "Drogerie",
-    category: "Sonstiges",
-    amount: 23.45,
-    actual: 23.45,
-    status: "Bezahlt",
-    note: "Kartenzahlung",
-    bankingProvider: "N26",
-    bankingTransactionId: "shop",
-    bankingAccount: "Haushaltskonto",
-    bankingCounterparty: "Drogerie",
-    categorySource: "pending-ai",
-    importedAt: "2026-08-20T21:00:00.000Z",
-  });
-});
-
-test("interne Umbuchungen zwischen eigenen N26-Konten werden nicht als Ausgabe importiert", () => {
-  const data = household();
-  const result = replaceMonthExpensesWithN26(data, [
-    transaction({
-      external_id: "internal-debit",
-      account_uid: "n26-main",
-      account_name: "Hauptkonto",
-      amount: -300,
-      counterparty: "Haushaltskonto",
-      remittance: "Von Hauptkonto nach Haushaltskonto",
-    }),
-    transaction({
-      external_id: "internal-credit",
-      account_uid: "n26-household",
-      account_name: "Haushaltskonto",
-      booking_date: "2026-08-21",
-      value_date: "2026-08-21",
-      amount: 300,
-      counterparty: "Hauptkonto",
-      remittance: "Von Hauptkonto nach Haushaltskonto",
-    }),
-    transaction({
-      external_id: "real-expense",
-      account_uid: "n26-main",
-      amount: -29.95,
-      counterparty: "Supermarkt",
-    }),
-  ], { year: 2026, month: 8 });
-  assert.equal(result.excludedInternalTransfers, 1);
-  assert.equal(result.imported, 1);
-  assert.equal(result.data.months["2026-08"].manualExpenses[0].bankingTransactionId, "real-expense");
-});
-
-test("eine Gutschrift auf demselben N26-Konto gilt nicht als interne Umbuchung", () => {
-  const data = household();
-  const result = replaceMonthExpensesWithN26(data, [
-    transaction({ external_id: "debit", account_uid: "n26-main", amount: -50, counterparty: "Haendler" }),
-    transaction({ external_id: "refund", account_uid: "n26-main", amount: 50, counterparty: "Erstattung" }),
-  ], { year: 2026, month: 8 });
-  assert.equal(result.excludedInternalTransfers, 0);
-  assert.equal(result.imported, 1);
-});
-
 test("bereits importierter Rundfunkbeitrag wird rückwirkend zu den Fixkosten verschoben", () => {
   const data = household();
   data.fixedCosts = [{
@@ -765,7 +664,7 @@ test("KI verschiebt eine eindeutige Kreditrate aus Weitere Ausgaben und protokol
   assert.equal(result.data.aiAutomationLog[0].month, "2026-09");
 });
 
-test("bezahlte weitere Ausgabe ohne N26-Kennung wird anhand Betrag und Stammdaten als Fixkosten erkannt", () => {
+test("manuelle Ausgabe ohne N26-Kennung wird nicht als Fixkosten verschoben", () => {
   const data = household();
   data.fixedCosts = [
     { id: "support-a", name: "Unterhalt Beispiel", amount: 585.5, frequency: "monthly" },
@@ -777,14 +676,12 @@ test("bezahlte weitere Ausgabe ohne N26-Kennung wird anhand Betrag und Stammdate
     notes: "",
   };
   const result = cleanupN26FixedCostDuplicates(data, "2026-09-20T14:00:00.000Z");
-  assert.equal(result.cleaned, 1);
-  assert.equal(result.data.months["2026-09"].manualExpenses.length, 0);
-  assert.equal(result.data.months["2026-09"].actuals.fixed["support-b"].actual, 706.5);
-  assert.equal(result.data.months["2026-09"].actuals.fixed["support-b"].status, "Bezahlt");
-  assert.equal(result.data.months["2026-09"].actuals.fixed["support-b"].sourceExpenseId, "manual-support");
+  assert.equal(result.cleaned, 0);
+  assert.equal(result.data.months["2026-09"].manualExpenses.length, 1);
+  assert.equal(result.data.months["2026-09"].actuals.fixed["support-b"], undefined);
 });
 
-test("KI kategorisiert auch sonstige Ausgaben ohne N26-Metadaten", () => {
+test("KI lässt manuelle Ausgaben ohne N26-Metadaten unverändert", () => {
   const data = household();
   data.categories = ["Familie", "Einkauf", "Sonstiges"];
   data.months["2026-09"] = {
@@ -793,14 +690,7 @@ test("KI kategorisiert auch sonstige Ausgaben ohne N26-Metadaten", () => {
     notes: "",
   };
   const batch = n26ExpenseClassificationBatch(data);
-  assert.equal(batch.items.length, 1);
-  assert.equal(batch.items[0].transactionId, "manual-expense:2026-09:manual-shop");
-  const result = applyN26ExpenseClassifications(data, [{
-    transactionId: batch.items[0].transactionId, kind: "category", category: "Einkauf", confidence: 0.25, provider: "openai",
-  }]);
-  assert.equal(result.categorized, 1);
-  assert.equal(result.data.months["2026-09"].manualExpenses[0].category, "Einkauf");
-  assert.equal(result.data.months["2026-09"].manualExpenses[0].categorySource, "openai");
+  assert.equal(batch.items.length, 0);
 });
 
 test("bereits bezahlte Fixkosten entfernen eine zusätzliche N26-Duplikatzeile", () => {

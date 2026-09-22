@@ -833,15 +833,20 @@ async function handleRequest(request, response) {
       sendJson(response, 422, { error: "Die Daten haben nicht das erwartete Haushaltsplan-Format." });
       return;
     }
+    const expectedVersion = String(request.headers["x-data-version"] || "");
     payload.updatedAt = new Date().toISOString();
-    const saved = await database.write(payload);
+    const saved = await database.writeIfVersion(payload, expectedVersion);
+    if (saved.conflict) {
+      sendJson(response, 409, { error: "Die Daten wurden zwischenzeitlich durch die Automatik aktualisiert.", data: saved.data });
+      return;
+    }
     void 0;
     sendJson(response, 200, {
       saved: true,
       savedAt: payload.updatedAt,
       storage: "postgresql",
       cleanedFixedCostDuplicates: saved.cleaned,
-      ...(saved.cleaned ? { data: saved.data } : {}),
+      data: saved.data,
     });
     return;
   }
@@ -885,45 +890,6 @@ async function handleRequest(request, response) {
 
   if (pathname === "/api/banking/sync" && request.method === "POST") {
     sendJson(response, 200, await enableBanking.syncAll());
-    return;
-  }
-
-  if (pathname === "/api/banking/import-n26-expenses" && request.method === "POST") {
-    const payload = await readRequestJson(request);
-    if (payload.confirmReplace !== true) {
-      sendJson(response, 422, { error: "Das Ersetzen der vorhandenen Monatsausgaben wurde nicht bestätigt." });
-      return;
-    }
-    const year = Number(payload.year);
-    const month = Number(payload.month);
-    if (!Number.isInteger(year) || year < 2020 || year > 2100 || !Number.isInteger(month) || month < 1 || month > 12) {
-      sendJson(response, 422, { error: "Bitte einen gültigen Monat auswählen." });
-      return;
-    }
-    const sync = await enableBanking.syncAll();
-    if (sync.running) {
-      sendJson(response, 409, { error: "Eine Banksynchronisierung läuft bereits. Bitte gleich noch einmal versuchen." });
-      return;
-    }
-    const n26Result = (sync.results || []).find((result) => /^n26(?:\s|$)/i.test(String(result.providerName || "")));
-    const rateLimited = Boolean(n26Result?.rateLimited)
-      || (!n26Result?.ok && /too many requests|rate.?limit|http\s*429/i.test(String(n26Result?.error || "")));
-    if (!n26Result?.ok && !rateLimited) {
-      sendJson(response, 502, { error: n26Result?.error || "N26 konnte nicht aktualisiert werden. Die vorhandenen Ausgaben wurden nicht gelöscht.", sync });
-      return;
-    }
-    const imported = await database.replaceMonthExpensesFromN26({ year, month });
-    const classification = await autoClassifyN26Expenses();
-    void 0;
-    sendJson(response, 200, {
-      sync,
-      ...imported,
-      classification,
-      cachedBankData: Boolean(n26Result?.cached) || rateLimited,
-      warning: rateLimited
-        ? "Enable Banking begrenzt gerade neue Abrufe. Für diesen Import wurden die bereits in PostgreSQL gespeicherten N26-Umsätze verwendet."
-        : n26Result?.skipped ? "Die sechs-stündige Abrufsperre ist aktiv. Die gespeicherten N26-Umsätze wurden verwendet." : "",
-    });
     return;
   }
 

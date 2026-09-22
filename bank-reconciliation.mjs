@@ -658,9 +658,7 @@ export function categoryFromN26BookingText(categories, transaction) {
 
 function expenseClassificationId(expense, monthKey) {
   const bankingId = String(expense?.bankingTransactionId || "").trim();
-  if (bankingId) return bankingId;
-  const expenseId = String(expense?.id || "").trim();
-  return expenseId ? `manual-expense:${monthKey}:${expenseId}` : "";
+  return bankingId || "";
 }
 
 export function inferN26ExpenseCategory(data, transaction) {
@@ -716,6 +714,10 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
       mandateReference: String(loan.mandateReference || "").slice(0, 300),
     }));
     for (const expense of month?.manualExpenses || []) {
+      // Nur echte Bankumsätze werden automatisch verändert. Manuell über
+      // „+ Ausgabe“, Quittung oder Rechnungsimport erfasste Posten bleiben
+      // vollständig in der Verantwortung des Benutzers.
+      if (!String(expense?.bankingTransactionId || "").trim()) continue;
       const pendingClassification = String(expense.category || "Sonstiges") === "Sonstiges";
       const classificationId = expenseClassificationId(expense, monthKey);
       const amountMatches = dueFixedCosts.filter((fixedCost) => cents(fixedCost.amount) === cents(expense.actual ?? expense.amount));
@@ -897,104 +899,6 @@ export function importUnmatchedN26Expenses(source, transactions, importedAt = ne
   return { data, imported: matches.length, matches };
 }
 
-function fixedCostTextExclusionIds(data, transactions, targetYear, monthKey) {
-  const ids = new Set();
-  const fixedCosts = data.fixedCosts || [];
-  for (const transaction of transactions || []) {
-    if (!isEligibleTransaction(transaction, targetYear, new Set())
-      || !transactionDate(transaction).startsWith(`${monthKey}-`)) continue;
-    const haystack = transactionText(transaction);
-    const candidates = fixedCosts.filter((item) => {
-      const itemName = text(item.name);
-      const directNameMatch = itemName.length >= 6 && haystack.includes(itemName);
-      const explicitMatch = (String(item.bankMatch || "").trim()
-        || /rundfunk|dradio|deutschlandradio|ard\s*,?\s*zdf/i.test(String(item.name || "")))
-        && textMatches(item, transaction);
-      return directNameMatch || explicitMatch;
-    });
-    if (candidates.length === 1) ids.add(String(transaction.external_id || ""));
-  }
-  return ids;
-}
-
-function loanPaymentExclusionIds(data, transactions, targetYear, monthKey) {
-  const ids = new Set();
-  for (const transaction of transactions || []) {
-    if (!isEligibleTransaction(transaction, targetYear, new Set())
-      || !transactionDate(transaction).startsWith(`${monthKey}-`)) continue;
-    if (loanCandidates(data, transaction).length === 1) ids.add(String(transaction.external_id || ""));
-  }
-  return ids;
-}
-
-export function replaceMonthExpensesWithN26(source, transactions, { year, month, importedAt = new Date().toISOString() }) {
-  const data = structuredClone(source);
-  const targetYear = Number(year);
-  const targetMonth = Number(month);
-  if (!Number.isInteger(targetYear) || targetYear < 2020 || targetYear > 2100
-    || !Number.isInteger(targetMonth) || targetMonth < 1 || targetMonth > 12) {
-    throw new Error("Ungültiger Zielmonat für den N26-Ausgabenimport.");
-  }
-  const monthKey = `${targetYear}-${String(targetMonth).padStart(2, "0")}`;
-  const usedFixedTransactionIds = existingUsedTransactionIds(data);
-  const textMatchedFixedTransactionIds = fixedCostTextExclusionIds(data, transactions, targetYear, monthKey);
-  const loanTransactionIds = loanPaymentExclusionIds(data, transactions, targetYear, monthKey);
-  const excludedFixedTransactionIds = new Set([...usedFixedTransactionIds, ...textMatchedFixedTransactionIds]);
-  const excludedPlannedTransactionIds = new Set([...excludedFixedTransactionIds, ...loanTransactionIds]);
-  const internalTransferIds = internalN26TransferIds(transactions);
-  const importedTransactions = (transactions || [])
-    .filter((transaction) => isEligibleTransaction(transaction, targetYear, excludedPlannedTransactionIds))
-    .filter((transaction) => transactionDate(transaction).startsWith(`${monthKey}-`))
-    .filter((transaction) => !internalTransferIds.has(String(transaction.external_id || "")))
-    .sort((left, right) => transactionDate(left).localeCompare(transactionDate(right))
-      || String(left.external_id).localeCompare(String(right.external_id)));
-  const target = ensureMonth(data, monthKey);
-  const existingCategories = new Map(target.manualExpenses
-    .filter((expense) => expense.bankingProvider === "N26" && expense.bankingTransactionId)
-    .map((expense) => [String(expense.bankingTransactionId), {
-      category: String(expense.category || "Sonstiges"),
-      source: String(expense.categorySource || ""),
-    }]));
-  const removed = target.manualExpenses.length;
-  target.manualExpenses = importedTransactions.map((transaction) => {
-    const existingCategory = existingCategories.get(String(transaction.external_id));
-    const category = existingCategory?.category || "Sonstiges";
-    return ({
-      id: `n26-expense-${transaction.external_id}`,
-      date: transactionDate(transaction),
-      name: expenseName(transaction),
-      category,
-      amount: Math.abs(Number(transaction.amount)),
-      actual: Math.abs(Number(transaction.amount)),
-      status: "Bezahlt",
-      note: String(transaction.remittance || "").trim().slice(0, 500),
-      bankingProvider: "N26",
-      bankingTransactionId: String(transaction.external_id),
-      bankingAccount: String(transaction.account_name || ""),
-      bankingCounterparty: String(transaction.counterparty || ""),
-      ...((transaction.mandate_reference || transaction.mandateReference) ? { bankingMandateReference: String(transaction.mandate_reference || transaction.mandateReference) } : {}),
-      categorySource: category !== "Sonstiges" ? (existingCategory?.source || "merchant-history") : "pending-ai",
-      importedAt,
-    });
-  });
-  if (!Array.isArray(data.categories)) data.categories = [];
-  if (!data.categories.includes("Sonstiges")) data.categories.push("Sonstiges");
-  data.updatedAt = importedAt;
-  return {
-    data,
-    month: monthKey,
-    removed,
-    imported: target.manualExpenses.length,
-    excludedFixedCosts: (transactions || []).filter((transaction) => excludedFixedTransactionIds.has(String(transaction.external_id || ""))
-      && transactionDate(transaction).startsWith(`${monthKey}-`)).length,
-    excludedLoanPayments: (transactions || []).filter((transaction) => loanTransactionIds.has(String(transaction.external_id || ""))
-      && transactionDate(transaction).startsWith(`${monthKey}-`)).length,
-    excludedInternalTransfers: (transactions || []).filter((transaction) => internalTransferIds.has(String(transaction.external_id || ""))
-      && Number(transaction.amount) < 0
-      && transactionDate(transaction).startsWith(`${monthKey}-`)).length,
-  };
-}
-
 export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toISOString()) {
   const data = structuredClone(source);
   const matches = [];
@@ -1004,6 +908,10 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
     const kept = [];
     for (const expense of month.manualExpenses) {
       const sourceId = expenseClassificationId(expense, monthKey);
+      if (!String(expense?.bankingTransactionId || "").trim()) {
+        kept.push(expense);
+        continue;
+      }
       const isPaidExpense = String(expense.status || "").toLowerCase() === "bezahlt"
         || Boolean(expense.bankingTransactionId);
       if (!sourceId || !isPaidExpense) {
@@ -1068,6 +976,10 @@ export function cleanupN26FixedCostDuplicates(source, cleanedAt = new Date().toI
     const kept = [];
     for (const expense of month.manualExpenses) {
       const sourceId = expenseClassificationId(expense, monthKey);
+      if (!String(expense?.bankingTransactionId || "").trim()) {
+        kept.push(expense);
+        continue;
+      }
       const isPaidExpense = String(expense.status || "").toLowerCase() === "bezahlt"
         || Boolean(expense.bankingTransactionId);
       if (!sourceId || !isPaidExpense) {

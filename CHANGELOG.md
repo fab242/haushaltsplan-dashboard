@@ -5,6 +5,18 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.7] - 2026-09-22
+
+### Behoben
+
+- KI-Kategorisierungen und automatische Fixkosten-/Kreditzuteilungen werden innerhalb von 15 Sekunden in eine bereits geöffnete Monatsansicht übernommen.
+- Versionsgeprüftes Speichern verhindert, dass ein veralteter Browserstand zwischenzeitliche KI-Änderungen wieder mit „Sonstiges“ überschreibt.
+- Manuell über „Quittung“ oder „+ Ausgabe“ erfasste Ausgaben werden weder kategorisiert noch als Fixkosten oder Kreditraten verschoben.
+
+### Entfernt
+
+- Die destruktive Funktion „Durch N26 ersetzen“ wurde vollständig aus Oberfläche, API und Datenbankschicht entfernt. N26-Umsätze werden ausschließlich über den automatischen Hintergrundabgleich ergänzt.
+
 ## [1.4.6] - 2026-09-21
 
 ### Geändert
@@ -350,7 +362,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.8...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.7...HEAD
+[1.4.7]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.6...v1.4.7
 [1.3.8]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.7...v1.3.8
 [1.3.7]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.6...v1.3.7
 [1.3.6]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.5...v1.3.6

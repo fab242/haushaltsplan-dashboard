@@ -203,6 +203,19 @@ test("Weitere Ausgaben zeigen nur eine Ist-Gesamtsumme und KI-Automatik ist erne
   assert.match(server, /runBackgroundAutomation\("startup"\)/);
 });
 
+test("Weitere Ausgaben werden automatisch synchronisiert und manuelle Einträge sind KI-geschützt", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  const reconciliation = readFileSync(new URL("./bank-reconciliation.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /Durch N26 ersetzen|import-n26-expenses/);
+  assert.doesNotMatch(server, /import-n26-expenses|replaceMonthExpensesFromN26/);
+  assert.match(app, /refreshDataFromServer/);
+  assert.match(app, /x-data-version/);
+  assert.match(app, /entrySource: "receipt"/);
+  assert.match(app, /entrySource: "manual"/);
+  assert.match(reconciliation, /Nur echte Bankumsätze werden automatisch verändert/);
+});
+
 test("ChatGPT ist zweite KI und sämtliche Konfiguration ist im Adminpanel änderbar", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");

@@ -26,6 +26,10 @@
   let data;
   let storageMode = "server";
   let saveTimer;
+  let saveInFlight = false;
+  let hasPendingLocalChanges = false;
+  let syncedData = null;
+  let localChangeSerial = 0;
   let toastTimer;
   let pendingLegacyMigrationCount = 0;
   let pendingCategoryMigration = false;
@@ -764,6 +768,61 @@
     }
   }
 
+  const dataClone = (value) => structuredClone(value);
+
+  function isBankManagedEntry(entry) {
+    return Boolean(String(entry?.bankingTransactionId || "").trim());
+  }
+
+  function mergeServerAutomationData(localCandidate, serverCandidate) {
+    const merged = dataClone(localCandidate);
+    merged.aiAutomationLog = dataClone(serverCandidate.aiAutomationLog || []);
+    merged.months ||= {};
+    for (const key of new Set([...Object.keys(localCandidate.months || {}), ...Object.keys(serverCandidate.months || {})])) {
+      const localMonth = localCandidate.months?.[key] || emptyMonthData();
+      const serverMonth = serverCandidate.months?.[key] || emptyMonthData();
+      const targetMonth = merged.months[key] ||= emptyMonthData();
+      const protectedExpenses = (localMonth.manualExpenses || []).filter((entry) => !isBankManagedEntry(entry));
+      const bankExpenses = (serverMonth.manualExpenses || []).filter(isBankManagedEntry);
+      targetMonth.manualExpenses = [...protectedExpenses, ...dataClone(bankExpenses)];
+      const protectedIncome = (localMonth.manualIncome || []).filter((entry) => !isBankManagedEntry(entry));
+      const bankIncome = (serverMonth.manualIncome || []).filter(isBankManagedEntry);
+      targetMonth.manualIncome = [...protectedIncome, ...dataClone(bankIncome)];
+      targetMonth.actuals ||= {};
+      for (const section of ["income", "fixed", "loans", "oneOffExpenses"]) {
+        const localRecords = localMonth.actuals?.[section] || {};
+        const serverRecords = serverMonth.actuals?.[section] || {};
+        targetMonth.actuals[section] = { ...dataClone(localRecords) };
+        for (const [id, record] of Object.entries(serverRecords)) {
+          if (isBankManagedEntry(record) || record?.bankingMatchedAt) targetMonth.actuals[section][id] = dataClone(record);
+        }
+      }
+    }
+    merged.updatedAt = serverCandidate.updatedAt;
+    return ensureDataShape(merged);
+  }
+
+  function activeEditor() {
+    const element = document.activeElement;
+    return element?.matches?.("input, textarea, select, [contenteditable='true']");
+  }
+
+  async function refreshDataFromServer({ force = false } = {}) {
+    if (storageMode !== "server" || saveInFlight || hasPendingLocalChanges || saveTimer || (!force && activeEditor())) return false;
+    try {
+      const response = await fetch("/api/data", { cache: "no-store" });
+      if (!response.ok) return false;
+      const remote = ensureDataShape(await response.json());
+      if (String(remote.updatedAt || "") === String(syncedData?.updatedAt || "")) return false;
+      data = remote;
+      syncedData = dataClone(remote);
+      renderShell();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function setSaveState(state, label) {
     const dot = root.querySelector("[data-save-dot]");
     const text = root.querySelector("[data-save-label]");
@@ -773,23 +832,57 @@
   }
 
   async function saveNow() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (saveInFlight) {
+      hasPendingLocalChanges = true;
+      return;
+    }
+    saveInFlight = true;
+    const savingSerial = localChangeSerial;
+    const localSnapshot = dataClone(data);
     data.updatedAt = new Date().toISOString();
+    localSnapshot.updatedAt = data.updatedAt;
     setSaveState("saving", "Speichert …");
     if (storageMode === "server") {
       try {
-        const response = await fetch("/api/data", {
+        let payload = localSnapshot;
+        let expectedVersion = String(syncedData?.updatedAt || "");
+        let response = await fetch("/api/data", {
           method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(data),
+          headers: { "content-type": "application/json", "x-data-version": expectedVersion },
+          body: JSON.stringify(payload),
         });
+        if (response.status === 409) {
+          const conflict = await response.json();
+          const remote = ensureDataShape(conflict.data);
+          payload = mergeServerAutomationData(payload, remote);
+          payload.updatedAt = new Date().toISOString();
+          expectedVersion = String(remote.updatedAt || "");
+          response = await fetch("/api/data", {
+            method: "PUT",
+            headers: { "content-type": "application/json", "x-data-version": expectedVersion },
+            body: JSON.stringify(payload),
+          });
+        }
         if (!response.ok) throw new Error("Speichern fehlgeschlagen");
         const result = await response.json();
-        if (result.cleanedFixedCostDuplicates && result.data) {
-          data = ensureDataShape(result.data);
-          renderShell();
+        const savedData = ensureDataShape(result.data || payload);
+        syncedData = dataClone(savedData);
+        if (localChangeSerial === savingSerial) {
+          data = savedData;
+          hasPendingLocalChanges = false;
+        } else {
+          data = mergeServerAutomationData(data, savedData);
+          hasPendingLocalChanges = true;
+        }
+        saveInFlight = false;
+        renderShell();
+        if (result.cleanedFixedCostDuplicates) {
           showToast(`${result.cleanedFixedCostDuplicates} N26-Fixkostenduplikat(e) automatisch bereinigt.`);
         }
         setSaveState("saved", "In PostgreSQL gespeichert");
+        if (hasPendingLocalChanges) queueSave();
         return;
       } catch {
         storageMode = "local";
@@ -797,11 +890,16 @@
       }
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    syncedData = dataClone(data);
+    hasPendingLocalChanges = false;
     setSaveState("local", "Nur auf diesem Gerät gespeichert");
+    saveInFlight = false;
   }
 
   function queueSave() {
     clearTimeout(saveTimer);
+    localChangeSerial += 1;
+    hasPendingLocalChanges = true;
     setSaveState("saving", "Speichert …");
     saveTimer = setTimeout(saveNow, 420);
   }
@@ -1208,7 +1306,7 @@
         <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Kredit</th><th>Abbuchung</th><th>Plan</th><th>Ist</th><th>Zahlung</th></tr></thead><tbody>${loanRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.loanPlan)}</td></tr></tfoot></table></div>
       </article>`,
       other: `<article class="panel month-table-panel month-tile" data-month-tile="other">
-        ${tileHeader("other", "Weitere Ausgaben", "Neueste Ausgaben zuerst, weitere per Scrollen.", '<div class="expense-actions"><button class="button" data-action="scan-receipt">📷 Quittung</button><button class="button button-soft" data-action="add-manual-expense">+ Ausgabe</button><button class="button button-soft n26-expense-import" data-action="import-n26-expenses">↻ Durch N26 ersetzen</button></div>')}
+        ${tileHeader("other", "Weitere Ausgaben", "Neueste Ausgaben zuerst, weitere per Scrollen.", '<div class="expense-actions"><button class="button" data-action="scan-receipt">📷 Quittung</button><button class="button button-soft" data-action="add-manual-expense">+ Ausgabe</button></div>')}
         ${monthBulkToolbar("month-other", "expense")}
         <div class="table-scroll month-table-scroll" tabindex="0" aria-label="Weitere Ausgaben, vertikal scrollbar"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-other", model.other.length)}</th><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Ist</th><th>Status</th></tr></thead><tbody>${otherRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Ist">${money(summary.otherActual)}</td><td aria-label="Status"></td></tr></tfoot></table></div>
       </article>`,
@@ -1823,6 +1921,8 @@
       actual: amount,
       status: "Bezahlt",
       note: merchant ? `Händler: ${merchant}` : "",
+      entrySource: "receipt",
+      aiProtected: true,
     });
     if (!data.categories.includes("Einkauf")) data.categories.push("Einkauf");
     data.settings.planYear = year;
@@ -2339,30 +2439,6 @@
         showToast(error.message || "N26-Abgleich konnte nicht ausgeführt werden.");
       }
       renderShell();
-    } else if (action === "import-n26-expenses") {
-      const year = Number(data.settings.planYear);
-      const month = ui.month + 1;
-      const label = `${MONTHS[ui.month]} ${year}`;
-      if (!window.confirm(`Alle bisherigen Einträge in „Weitere Ausgaben“ für ${label} wirklich löschen und durch gebuchte N26-Abgänge ersetzen? Bereits als Fixkosten verwendete Umsätze und interne Umbuchungen zwischen eigenen N26-Konten werden nicht übernommen.`)) return;
-      button.disabled = true;
-      showToast(`N26 wird aktualisiert und „Weitere Ausgaben“ für ${label} werden ersetzt …`);
-      try {
-        const response = await fetch("/api/banking/import-n26-expenses", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ year, month, confirmReplace: true }),
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "N26-Ausgaben konnten nicht übernommen werden.");
-        await loadN26Budget();
-        data = ensureDataShape(await loadData());
-        selection("month-other").clear();
-        renderShell();
-        showToast(`${result.removed} alte Einträge gelöscht, ${result.imported} N26-Ausgaben übernommen; ${result.excludedFixedCosts} Fixkosten, ${result.excludedLoanPayments || 0} Kreditraten und ${result.excludedInternalTransfers || 0} interne Umbuchungen ausgeschlossen.${result.classification?.fixedMatched ? ` ${result.classification.fixedMatched} weitere Fixkosten durch die lokale KI erkannt.` : ""}${result.classification?.categorized ? ` ${result.classification.categorized} Ausgaben kategorisiert.` : ""}${result.cachedBankData ? " Gespeicherte N26-Daten verwendet, weil der Bankabruf momentan begrenzt ist." : ""}`);
-      } catch (error) {
-        showToast(error.message || "N26-Ausgaben konnten nicht übernommen werden.");
-        renderShell();
-      }
     } else if (action === "save-bank-account-name") {
       const card = button.closest("[data-bank-account-card]");
       const customName = card?.querySelector("[data-bank-account-name]")?.value.trim() || "";
@@ -2471,7 +2547,7 @@
       ensureMonth(ui.month).manualIncome.push({ id: makeId("month-cash"), type: "Bargeld", name: "Bargeld", account: "Bargeld", date: defaultReceiptDate(), paymentDate: "", actual: null, status: "Offen" });
       queueSave(); renderShell();
     } else if (action === "add-manual-expense") {
-      ensureMonth(ui.month).manualExpenses.push({ id: makeId("month-expense"), date: defaultReceiptDate(), name: "Neue Ausgabe", category: "Sonstiges", actual: null, status: "Offen" });
+      ensureMonth(ui.month).manualExpenses.push({ id: makeId("month-expense"), date: defaultReceiptDate(), name: "Neue Ausgabe", category: "Sonstiges", actual: null, status: "Offen", entrySource: "manual", aiProtected: true });
       queueSave(); renderShell(); scrollOtherExpensesToStart();
     } else if (action === "add-category") {
       addCategory(); queueSave(); renderShell();
@@ -2756,6 +2832,7 @@
   loadData()
     .then((loaded) => {
       data = loaded;
+      syncedData = dataClone(loaded);
       const migrated = takeLegacyMigrationCount();
       const categoriesMigrated = pendingCategoryMigration;
       pendingCategoryMigration = false;
@@ -2816,6 +2893,10 @@
         else if (fixedSchedulesMigrated) showToast("Fixkostenintervalle wurden ergänzt. Bitte Fälligkeitsmonate der jährlichen Posten prüfen.");
         else if (migrated) showToast(`${migrated} vorhandene Einmalposten wurden in die Monatsansichten übernommen.`);
       }
+      window.setInterval(() => { void refreshDataFromServer(); }, 15_000);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") void refreshDataFromServer();
+      });
     })
     .catch((error) => {
       root.innerHTML = `<div class="boot-screen"><div class="boot-mark">!</div><strong>Dashboard konnte nicht geladen werden.</strong><p>${escapeHtml(error.message)}</p></div>`;
