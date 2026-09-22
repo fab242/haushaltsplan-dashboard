@@ -278,6 +278,7 @@ export function reconcileN26Income(source, transactions, matchedAt = new Date().
       bankingProvider: "N26",
       bankingTransactionId: externalId,
       bankingAccount: String(transaction.account_name || ""),
+      ...((transaction.account_uid || transaction.accountUid) ? { bankingAccountUid: String(transaction.account_uid || transaction.accountUid) } : {}),
       bankingCounterparty: String(transaction.counterparty || ""),
       bankingMatchedAt: matchedAt,
     };
@@ -594,6 +595,7 @@ export function importUnmatchedN26Income(source, transactions, importedAt = new 
         bankingProvider: "N26",
         bankingTransactionId: externalId,
         bankingAccount: String(transaction.account_name || ""),
+        ...((transaction.account_uid || transaction.accountUid) ? { bankingAccountUid: String(transaction.account_uid || transaction.accountUid) } : {}),
         bankingCounterparty: String(transaction.counterparty || ""),
         importedAt,
       });
@@ -616,6 +618,7 @@ export function importUnmatchedN26Income(source, transactions, importedAt = new 
       bankingProvider: "N26",
       bankingTransactionId: externalId,
       bankingAccount: String(transaction.account_name || ""),
+      ...((transaction.account_uid || transaction.accountUid) ? { bankingAccountUid: String(transaction.account_uid || transaction.accountUid) } : {}),
       bankingCounterparty: String(transaction.counterparty || ""),
       importedAt,
     });

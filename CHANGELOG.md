@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.11] - 2026-09-22
+
+### Geändert
+
+- Die Kontospalte der Einnahmen verwendet den unter „Bankkonten“ gepflegten eigenen Kontonamen und aktualisiert ihn nach einer Umbenennung unmittelbar.
+
 ## [1.4.10] - 2026-09-22
 
 ### Geändert
@@ -393,7 +399,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.10...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.11...HEAD
+[1.4.11]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.10...v1.4.11
 [1.4.10]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.9...v1.4.10
 [1.4.9]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.8...v1.4.9
 [1.4.8]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.7...v1.4.8

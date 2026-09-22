@@ -515,10 +515,10 @@
     const stored = month.actuals?.[section]?.[id] || {};
     const paymentDate = String(stored.paymentDate || "");
     if (expectedPeriod && paymentDate && !paymentDate.startsWith(expectedPeriod)) {
-      return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingCounterparty: "" };
+      return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingAccountUid: "", bankingCounterparty: "" };
     }
     if (expectedPeriod && !paymentDate && (stored.status !== "Erhalten" || num(stored.actual) === null)) {
-      return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingCounterparty: "" };
+      return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingAccountUid: "", bankingCounterparty: "" };
     }
     return {
       actual: num(stored.actual),
@@ -527,6 +527,7 @@
       bankingProvider: stored.bankingProvider || "",
       bankingTransactionId: stored.bankingTransactionId || "",
       bankingAccount: stored.bankingAccount || "",
+      bankingAccountUid: stored.bankingAccountUid || "",
       bankingCounterparty: stored.bankingCounterparty || "",
     };
   }
@@ -1155,7 +1156,7 @@
       const isCash = manual && item.type === "Bargeld";
       const isTransfer = manual && item.type === "Umbuchung";
       const amountEditable = manual && !isBankManagedEntry(item);
-      const accountName = item.bankingAccount || item.account || "–";
+      const accountName = configuredBankAccountName(item);
       const rowState = isCash
         ? ' class="is-cash-income" title="Bargeld – wird nicht in den Summen berücksichtigt"'
         : isTransfer
@@ -1169,6 +1170,20 @@
         <td data-label="Zahlung">${manual ? `<div class="manual-income-payment ${item.paymentDate ? "is-paid" : "is-open"}">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "income", true)}${item.paymentDate ? `<span class="manual-income-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>` : `<div class="loan-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"><strong>${item.paymentDate ? "Erhalten" : "Noch offen"}</strong>${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>`}</td>
       </tr>`;
     }).join("");
+  }
+
+  function configuredBankAccountName(item) {
+    const banking = ui.banking || {};
+    const accounts = Array.isArray(banking.accounts) ? banking.accounts : [];
+    const transactions = Array.isArray(banking.transactions) ? banking.transactions : [];
+    const transaction = transactions.find((entry) => String(entry.external_id || "") === String(item.bankingTransactionId || ""));
+    const accountUid = String(item.bankingAccountUid || transaction?.account_uid || "");
+    const storedName = String(item.bankingAccount || item.account || "").trim();
+    const normalizedStoredName = storedName.toLocaleLowerCase("de");
+    const account = accounts.find((entry) => accountUid && String(entry.account_uid || "") === accountUid)
+      || accounts.find((entry) => normalizedStoredName && [entry.custom_name, entry.display_name]
+        .some((name) => String(name || "").trim().toLocaleLowerCase("de") === normalizedStoredName));
+    return String(account?.custom_name || account?.display_name || transaction?.account_name || storedName || "–");
   }
 
   function fixedRows(model) {
