@@ -1182,6 +1182,23 @@
     const banking = ui.banking || {};
     const accounts = Array.isArray(banking.accounts) ? banking.accounts : [];
     const transactions = Array.isArray(banking.transactions) ? banking.transactions : [];
+    const normalizedPlannedName = String(item.account || "").trim().toLocaleLowerCase("de");
+    const plannedAccount = accounts.find((entry) => normalizedPlannedName && [entry.custom_name, entry.display_name]
+      .some((name) => String(name || "").trim().toLocaleLowerCase("de") === normalizedPlannedName));
+    // Bei regelmäßigen Einnahmen ist das in den Stammdaten gewählte Konto
+    // maßgeblich. N26 darf einen Zahlungseingang nicht fälschlich einem
+    // Space zuordnen und damit die Planangabe überschreiben.
+    if (item.kind === "income") {
+      return String(plannedAccount?.custom_name || plannedAccount?.display_name || item.account || "–");
+    }
+    // Externe N26-Gutschriften gehen standardmäßig auf das konfigurierte
+    // Hauptkonto. Dies verhindert, dass von der Bank doppelt bzw. einem
+    // Space zugeordnete Umsatzdaten als Eingangskonto angezeigt werden.
+    const mainAccount = accounts.find((entry) => /^hauptkonto$/i.test(String(entry.custom_name || "").trim()))
+      || accounts.find((entry) => /^hauptkonto$/i.test(String(entry.display_name || "").trim()));
+    if (/^n26$/i.test(String(item.bankingProvider || "")) && mainAccount) {
+      return String(mainAccount.custom_name || mainAccount.display_name || "Hauptkonto");
+    }
     const transaction = transactions.find((entry) => String(entry.external_id || "") === String(item.bankingTransactionId || ""));
     const accountUid = String(item.bankingAccountUid || transaction?.account_uid || "");
     const storedName = String(item.bankingAccount || item.account || "").trim();
