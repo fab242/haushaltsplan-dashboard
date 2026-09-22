@@ -641,17 +641,32 @@ function normalizedCategoryName(value) {
 export function categoryFromN26BookingText(categories, transaction) {
   const available = (categories || []).map(String).filter((category) => category && category !== "Sonstiges");
   const byName = new Map(available.map((category) => [normalizedCategoryName(category), category]));
+  const findCategory = (aliases) => {
+    for (const alias of aliases) {
+      const normalizedAlias = normalizedCategoryName(alias);
+      if (byName.has(normalizedAlias)) return byName.get(normalizedAlias);
+    }
+    for (const alias of aliases) {
+      const normalizedAlias = normalizedCategoryName(alias);
+      const match = [...byName.entries()].find(([name]) => name.includes(normalizedAlias) || normalizedAlias.includes(name));
+      if (match) return match[1];
+    }
+    return "";
+  };
   const textValue = text(`${transaction?.bookingText || transaction?.remittance || transaction?.note || ""} ${transaction?.counterparty || transaction?.bankingCounterparty || ""} ${transaction?.name || ""}`);
   const rules = [
     { categories: ["auto parken", "parken", "auto", "mobilitat"], pattern: /\b(parkhaus|parkplatz|parking|parkgarage|apcoa|easypark|parkster)\b/ },
     { categories: ["einkauf", "lebensmittel", "haushalt"], pattern: /\b(dm|drogerie|rossmann|mueller|nahkauf|supermarkt|edeka|rewe|aldi|lidl|kaufland|netto|penny)\b/ },
     { categories: ["it", "software", "computer", "digital"], pattern: /\b(openai|chatgpt|github|microsoft|adobe|jetbrains|digitalocean|hetzner)\b/ },
+    { categories: ["auto tanken", "tanken", "auto", "mobilitat"], pattern: /\b(aral|shell|esso|jet tankstelle|totalenergies|tankstelle|tankshop)\b/ },
+    { categories: ["freizeit", "unterhaltung", "gaming", "it"], pattern: /\b(playstation|steam|nintendo|xbox)\b/ },
+    { categories: ["haustiere", "tiere", "tierbedarf", "einkauf"], pattern: /\b(fressnapf|zooplus|tierbedarf|tierladen|katzenfutter|hundefutter)\b/ },
+    { categories: ["korperpflege", "friseur", "drogerie", "einkauf"], pattern: /\b(friseur|friseursalon|barber|haarsalon)\b/ },
   ];
   for (const rule of rules) {
     if (!rule.pattern.test(textValue)) continue;
-    for (const categoryName of rule.categories) {
-      if (byName.has(categoryName)) return byName.get(categoryName);
-    }
+    const category = findCategory(rule.categories);
+    if (category) return category;
   }
   return "";
 }
@@ -739,10 +754,15 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
         suggestedFixedCostId,
         suggestedCategory,
       });
-      if (items.length >= maximum) return { categories, items };
     }
   }
-  return { categories, items };
+  items.sort((left, right) => {
+    const leftSuggested = Boolean(left.suggestedFixedCostId || left.suggestedCategory);
+    const rightSuggested = Boolean(right.suggestedFixedCostId || right.suggestedCategory);
+    if (leftSuggested !== rightSuggested) return rightSuggested ? 1 : -1;
+    return String(right.date || right.month).localeCompare(String(left.date || left.month));
+  });
+  return { categories, items: items.slice(0, maximum) };
 }
 
 export function applyN26ExpenseClassifications(source, assignments, classifiedAt = new Date().toISOString()) {

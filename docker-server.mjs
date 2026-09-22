@@ -1106,7 +1106,7 @@ server.listen(PORT, HOST, () => {
   }
   const firstClassification = setTimeout(() => runBackgroundAutomation("startup").catch((error) => {
     console.error("Initiale KI-Automatik fehlgeschlagen:", error);
-  }), 15_000);
+  }), 3_000);
   firstClassification.unref?.();
   const classificationTimer = setInterval(() => runBackgroundAutomation("scheduled").catch((error) => {
     console.error("Regelmäßige KI-Automatik fehlgeschlagen:", error);

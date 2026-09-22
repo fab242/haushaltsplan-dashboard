@@ -941,7 +941,11 @@
   }
 
   function actualInput(value, attrs) {
-    return `<input class="cell-input" type="number" step="0.01" inputmode="decimal" value="${value ?? ""}" placeholder="0,00" ${attrs} aria-label="Ist-Betrag" />`;
+    return currencyInput(`<input class="cell-input" type="number" step="0.01" inputmode="decimal" value="${value ?? ""}" placeholder="0,00" ${attrs} aria-label="Betrag" />`);
+  }
+
+  function currencyInput(input) {
+    return `<span class="currency-input">${input}<span class="currency-input-symbol" aria-hidden="true">€</span></span>`;
   }
 
   function categorySelect(value, attrs) {
@@ -953,7 +957,8 @@
   function masterInput(collection, item, field, type = "text", extraClass = "") {
     const value = item[field] ?? "";
     const step = type === "number" ? ' step="0.01" inputmode="decimal"' : "";
-    return `<input class="cell-input is-plan ${extraClass}" type="${type}"${step} value="${escapeHtml(value)}" data-master-collection="${collection}" data-master-id="${escapeHtml(item.id)}" data-field="${field}" data-type="${type}" />`;
+    const input = `<input class="cell-input is-plan ${extraClass}" type="${type}"${step} value="${escapeHtml(value)}" data-master-collection="${collection}" data-master-id="${escapeHtml(item.id)}" data-field="${field}" data-type="${type}" />`;
+    return type === "number" ? currencyInput(input) : input;
   }
 
   function deleteButton(collection, id) {
@@ -1028,7 +1033,7 @@
       const value = minValue + ((maxValue - minValue) * index) / 4;
       const py = y(value);
       return `<line class="chart-grid-line" x1="${left}" x2="${width - right}" y1="${py}" y2="${py}" />
-        <text class="chart-axis-label" x="${left - 10}" y="${py + 4}" text-anchor="end">${Math.round(value / 100) * 100}</text>`;
+        <text class="chart-axis-label" x="${left - 10}" y="${py + 4}" text-anchor="end">${Math.round(value / 100) * 100} €</text>`;
     }).join("");
     const paths = series.map((item) => {
       const points = rows.map((row, index) => `${x(index)},${y(row[item.key])}`).join(" ");
@@ -1100,7 +1105,7 @@
   }
 
   function incomeRows(model) {
-    if (!model.income.length) return '<tr class="empty-row"><td colspan="6"><div class="empty-state"><strong>Keine Einnahmen vorhanden.</strong></div></td></tr>';
+    if (!model.income.length) return '<tr class="empty-row"><td colspan="5"><div class="empty-state"><strong>Keine Einnahmen vorhanden.</strong></div></td></tr>';
     return model.income.map((item) => {
       const manual = item.kind === "manualIncome";
       const attrs = manual
@@ -1115,10 +1120,9 @@
           : "";
       return `<tr${rowState}>
         <td data-label="Typ">${manual ? `<select class="cell-select${isCash ? " is-cash" : ""}" ${attrs} data-field="type"><option value="Einmalig"${!isCash && !isTransfer ? " selected" : ""}>Einmalig</option><option value="Bargeld"${isCash ? " selected" : ""}>Bargeld</option><option value="Umbuchung"${isTransfer ? " selected" : ""}>Umbuchung</option></select>` : escapeHtml(item.type || "Regelmäßig")}</td>
-        <td data-label="Beschreibung">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.name)}" ${attrs} data-field="name" />` : escapeHtml(item.name)}</td>
+        <td data-label="Beschreibung"><span class="readonly-booking-text">${escapeHtml(item.name)}</span></td>
         <td data-label="Konto">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.account || "")}" ${attrs} data-field="account" />` : `<span class="muted-cell">${escapeHtml(item.account || "")}</span>`}</td>
-        <td data-label="Eingang"><span class="muted-cell">${manual ? "–" : escapeHtml(item.date || "")}</span></td>
-        <td data-label="Ist">${manual ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : `<span class="number-cell">${item.paymentDate ? money(item.actual) : "–"}</span>`}</td>
+        <td data-label="Betrag">${manual ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : `<span class="number-cell">${item.paymentDate ? money(item.actual) : "–"}</span>`}</td>
         <td data-label="Zahlung">${manual ? `<div class="manual-income-payment ${item.paymentDate ? "is-paid" : "is-open"}">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "income", true)}${item.paymentDate ? `<span class="manual-income-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>` : `<div class="loan-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"><strong>${item.paymentDate ? "Erhalten" : "Noch offen"}</strong>${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>`}</td>
       </tr>`;
     }).join("");
@@ -1129,7 +1133,7 @@
     return model.fixed.map((item) => `<tr>
       <td class="select-cell">${bulkCheckbox(scope, item.id, item.name)}</td>
       <td data-label="Kategorie">${escapeHtml(item.category)}</td><td data-label="Posten">${escapeHtml(item.name)}</td><td class="muted-cell" data-label="Konto">${escapeHtml(item.account)}</td><td class="muted-cell" data-label="Fälligkeit">${escapeHtml(item.due)}</td>
-      <td class="number-cell" data-label="Plan">${money(item.plan)}</td><td data-label="Ist">${actualInput(item.actual, `data-month-section="fixed" data-month-id="${escapeHtml(item.id)}" data-field="actual" data-type="number"`)}</td>
+      <td class="number-cell" data-label="Plan">${money(item.plan)}</td><td data-label="Betrag">${actualInput(item.actual, `data-month-section="fixed" data-month-id="${escapeHtml(item.id)}" data-field="actual" data-type="number"`)}</td>
       <td data-label="Status"><div class="fixed-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"${item.bankingTransactionId ? ' title="Automatisch mit einem N26-Umsatz abgeglichen"' : ""}>${statusSelect(item.status, `data-month-section="fixed" data-month-id="${escapeHtml(item.id)}" data-field="status"`)}${item.paymentDate ? `<span class="fixed-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div></td>
     </tr>`).join("");
   }
@@ -1137,7 +1141,7 @@
   function loanRows(model) {
     return model.loans.map((item) => `<tr>
       <td data-label="Kredit">${escapeHtml(item.name)}</td><td class="muted-cell" data-label="Abbuchung">${escapeHtml(item.due)}</td><td class="number-cell" data-label="Plan">${money(item.plan)}</td>
-      <td class="number-cell" data-label="Ist">${item.paymentDate ? money(item.actual) : "–"}</td>
+      <td class="number-cell" data-label="Betrag">${item.paymentDate ? money(item.actual) : "–"}</td>
       <td data-label="Zahlung"><div class="loan-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"><strong>${item.paymentDate ? "Bezahlt" : "Noch offen"}</strong>${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div></td>
     </tr>`).join("");
   }
@@ -1153,9 +1157,9 @@
       return `<tr>
         <td class="select-cell">${bulkCheckbox(scope, item.id, item.name)}</td>
         <td data-label="Datum">${manual ? `<input class="cell-input is-plan" type="date" value="${escapeHtml(item.date || "")}" ${attrs} data-field="date" />` : escapeHtml(item.date || "")}</td>
-        <td data-label="Beschreibung">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.name)}" ${attrs} data-field="name" />` : escapeHtml(item.name)}</td>
+        <td data-label="Beschreibung"><span class="readonly-booking-text">${escapeHtml(item.name)}</span></td>
         <td data-label="Kategorie">${manual ? categorySelect(item.category, `${attrs} data-field="category"`) : escapeHtml(item.category)}</td>
-        <td data-label="Ist">${actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`)}</td>
+        <td data-label="Betrag">${actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`)}</td>
         <td data-label="Status">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "expense", manual)}</td>
       </tr>`;
     }).join("");
@@ -1293,22 +1297,22 @@
     const tiles = {
       income: `<article class="panel month-table-panel month-tile" data-month-tile="income">
         ${tileHeader("income", "Einnahmen", "Einnahmen und Zahlungseingänge dieses Monats.", '<div class="button-row"><button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button><button class="button button-soft" data-action="add-manual-income">+ Einnahme</button><button class="button button-cash" data-action="add-cash-income">+ Bargeld</button></div>', false)}
-        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Typ</th><th>Beschreibung</th><th>Konto</th><th>Eingang</th><th>Ist</th><th>Zahlung</th></tr></thead><tbody>${incomeRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Ist">${summary.hasActual ? money(summary.incomeActual) : "–"}</td><td aria-label="Zahlung"></td></tr></tfoot></table></div>
+        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Typ</th><th>Beschreibung</th><th>Konto</th><th>Betrag</th><th>Zahlung</th></tr></thead><tbody>${incomeRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="3">Gesamt</td><td class="number-cell" data-label="Betrag">${summary.hasActual ? money(summary.incomeActual) : "–"}</td><td aria-label="Zahlung"></td></tr></tfoot></table></div>
       </article>`,
       fixed: `<article class="panel month-table-panel month-tile" data-month-tile="fixed">
         ${tileHeader("fixed", "Laufende Fixkosten", "Nur tatsächlich in diesem Monat fällige Abbuchungen.", '<button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button>', false)}
         ${summary.fixedReservePlan > 0 ? `<div class="fixed-reserve-summary"><span>Monatliche Rücklagen – nicht als Ausgabe gerechnet</span><strong>${money(summary.fixedReservePlan)}</strong></div>` : ""}
         ${monthBulkToolbar("month-fixed", "expense")}
-        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-fixed", model.fixed.length)}</th><th>Kategorie</th><th>Posten</th><th>Konto</th><th>Fälligkeit</th><th>Plan</th><th>Ist</th><th>Status</th></tr></thead><tbody>${fixedRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="7">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.fixedPlan)}</td></tr></tfoot></table></div>
+        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-fixed", model.fixed.length)}</th><th>Kategorie</th><th>Posten</th><th>Konto</th><th>Fälligkeit</th><th>Plan</th><th>Betrag</th><th>Status</th></tr></thead><tbody>${fixedRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="7">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.fixedPlan)}</td></tr></tfoot></table></div>
       </article>`,
       loans: `<article class="panel month-table-panel month-tile" data-month-tile="loans">
         ${tileHeader("loans", "Kreditraten", "Automatisch mit den N26-Buchungen abgeglichene Monatsraten.", '<button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button>')}
-        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Kredit</th><th>Abbuchung</th><th>Plan</th><th>Ist</th><th>Zahlung</th></tr></thead><tbody>${loanRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.loanPlan)}</td></tr></tfoot></table></div>
+        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Kredit</th><th>Abbuchung</th><th>Plan</th><th>Betrag</th><th>Zahlung</th></tr></thead><tbody>${loanRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.loanPlan)}</td></tr></tfoot></table></div>
       </article>`,
       other: `<article class="panel month-table-panel month-tile" data-month-tile="other">
         ${tileHeader("other", "Weitere Ausgaben", "Neueste Ausgaben zuerst, weitere per Scrollen.", '<div class="expense-actions"><button class="button" data-action="scan-receipt">📷 Quittung</button><button class="button button-soft" data-action="add-manual-expense">+ Ausgabe</button></div>')}
         ${monthBulkToolbar("month-other", "expense")}
-        <div class="table-scroll month-table-scroll" tabindex="0" aria-label="Weitere Ausgaben, vertikal scrollbar"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-other", model.other.length)}</th><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Ist</th><th>Status</th></tr></thead><tbody>${otherRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Ist">${money(summary.otherActual)}</td><td aria-label="Status"></td></tr></tfoot></table></div>
+        <div class="table-scroll month-table-scroll" tabindex="0" aria-label="Weitere Ausgaben, vertikal scrollbar"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-other", model.other.length)}</th><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Betrag</th><th>Status</th></tr></thead><tbody>${otherRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Betrag">${money(summary.otherActual)}</td><td aria-label="Status"></td></tr></tfoot></table></div>
       </article>`,
       categories: `<article class="panel month-tile" data-month-tile="categories">
         ${tileHeader("categories", "Kosten nach Kategorie", "Geplante Fixkosten dieses Monats.")}
@@ -1411,7 +1415,7 @@
   function incomeScheduleEditor(item) {
     const changes = (item.amountSchedule || []).map((change, index) => `<div class="income-rate-row">
       <label><span>Ab Budgetmonat</span><input class="cell-input is-plan" type="month" min="2020-01" max="2100-12" value="${escapeHtml(change.from)}" data-income-rate-id="${escapeHtml(item.id)}" data-income-rate-index="${index}" data-income-rate-field="from" /></label>
-      <label><span>Betrag</span><input class="cell-input is-plan" type="number" step="0.01" inputmode="decimal" value="${escapeHtml(change.amount)}" data-income-rate-id="${escapeHtml(item.id)}" data-income-rate-index="${index}" data-income-rate-field="amount" data-type="number" /></label>
+      <label><span>Betrag</span>${currencyInput(`<input class="cell-input is-plan" type="number" step="0.01" inputmode="decimal" value="${escapeHtml(change.amount)}" data-income-rate-id="${escapeHtml(item.id)}" data-income-rate-index="${index}" data-income-rate-field="amount" data-type="number" />`)}</label>
       <button class="icon-button" data-action="delete-income-rate" data-id="${escapeHtml(item.id)}" data-rate-index="${index}" title="Betragsänderung löschen" aria-label="Betragsänderung löschen">×</button>
     </div>`).join("");
     return `<tr class="income-schedule-table-row"><td></td><td colspan="9"><div class="income-schedule-editor">
@@ -1450,7 +1454,7 @@
         <label class="field-label">Server-Adresse<input class="field-input" value="${escapeHtml(data.settings.serverAddress)}" data-setting="serverAddress" /></label>
         <label class="field-label">Dashboard-Port<input class="field-input" type="number" value="${data.settings.serverPort}" data-setting="serverPort" data-type="number" /></label>
         <label class="field-label">Startmonat Übertrag<input class="field-input" type="month" min="2020-01" max="2100-12" value="${escapeHtml(data.settings.carryoverBaseline.period)}" data-carryover-field="period" /></label>
-        <label class="field-label">Startübertrag<input class="field-input" type="number" step="0.01" inputmode="decimal" value="${escapeHtml(data.settings.carryoverBaseline.amount)}" data-carryover-field="amount" data-type="number" /></label>
+        <label class="field-label">Startübertrag${currencyInput(`<input class="field-input" type="number" step="0.01" inputmode="decimal" value="${escapeHtml(data.settings.carryoverBaseline.amount)}" data-carryover-field="amount" data-type="number" />`)}</label>
       </div><div class="notice" style="margin-top:14px">Tipp: Aktiviere die Auswahlkästchen in einer Tabelle, um mehrere Zeilen gemeinsam zu bearbeiten.</div></div></section>
       <details class="master-section" data-master-section="categories"${sectionOpen("categories")}><summary>Kategorien<span>${data.categories.length}</span></summary><div class="master-section-body"><p class="panel-copy" style="margin:0 0 14px">Diese Kategorien stehen in den Monatsausgaben als Dropdown zur Verfügung.</p><div class="table-scroll"><table class="data-table master-table category-master-table"><thead><tr><th>Kategorie</th><th></th></tr></thead><tbody>${categoryRows}</tbody></table></div><div class="button-row" style="margin-top:14px"><button class="button button-soft" data-action="add-category">+ Kategorie</button></div></div></details>
       ${section("Konten", "accounts", ["Konto", "Anbieter", "Bankbezeichnung", "IBAN", "Kontotyp", "Saldo", "Verwendung"], accountRows, "Konto", data.accounts.length)}
@@ -1495,7 +1499,7 @@
         <div class="receipt-fields">
           <label class="field-label receipt-merchant">Händler<input class="field-input" type="text" maxlength="80" value="${escapeHtml(ui.receiptDraft.merchant || "")}" placeholder="z. B. Kaufland" data-receipt-field="merchant" /></label>
           <label class="field-label">Datum<input class="field-input" type="date" value="${escapeHtml(ui.receiptDraft.date || "")}" data-receipt-field="date" /></label>
-          <label class="field-label">Betrag<input class="field-input" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(ui.receiptDraft.amount ?? "")}" data-receipt-field="amount" /></label>
+          <label class="field-label">Betrag${currencyInput(`<input class="field-input" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(ui.receiptDraft.amount ?? "")}" data-receipt-field="amount" />`)}</label>
         </div>
         <div class="confirm-actions">
           <button class="button" data-action="cancel-receipt">Abbrechen</button>
@@ -1673,7 +1677,7 @@
       <td data-label="Rechnungssteller"><input class="cell-input is-plan wide-input" value="${escapeHtml(invoice.merchant || "")}" data-invoice-field="merchant" /></td>
       <td data-label="Rechnungsdatum"><input class="cell-input is-plan" type="date" value="${escapeHtml(invoiceDateValue(invoice.invoice_date))}" data-invoice-field="invoiceDate" /></td>
       <td data-label="Fällig"><input class="cell-input" type="date" value="${escapeHtml(invoiceDateValue(invoice.due_date))}" data-invoice-field="dueDate" /></td>
-      <td data-label="Betrag"><input class="cell-input is-plan" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(invoice.amount ?? "")}" data-invoice-field="amount" /></td>
+      <td data-label="Betrag">${currencyInput(`<input class="cell-input is-plan" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(invoice.amount ?? "")}" data-invoice-field="amount" />`)}</td>
       <td data-label="Kategorie"><select class="cell-select is-plan" data-invoice-field="category">${data.categories.map((category) => `<option value="${escapeHtml(category)}"${category === invoice.category ? " selected" : ""}>${escapeHtml(category)}</option>`).join("")}</select></td>
       <td data-label="Rechnungsnummer"><input class="cell-input" value="${escapeHtml(invoice.invoice_number || "")}" data-invoice-field="invoiceNumber" /></td>
       <td class="invoice-source" data-label="Quelle"><strong>${escapeHtml(invoice.subject || invoice.filename || "Gmail")}</strong><span>${escapeHtml(invoice.sender || "")}</span></td>

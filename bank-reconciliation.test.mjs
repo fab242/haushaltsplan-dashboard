@@ -723,6 +723,30 @@ test("klare N26-Buchungstexte verwenden ausschließlich vorhandene Stammdatenkat
   assert.equal(categoryFromN26BookingText(categories, { counterparty: "DM DROGERIE SAGT DANKE" }), "Einkauf");
   assert.equal(categoryFromN26BookingText(categories, { name: "OPENAI* CHATGPT CREDIT" }), "IT");
   assert.equal(categoryFromN26BookingText(["Einkauf", "Sonstiges"], { name: "OPENAI* CHATGPT CREDIT" }), "");
+  assert.equal(categoryFromN26BookingText(categories, { name: "ARAL STATION 270434137" }), "Auto/Parken");
+  assert.equal(categoryFromN26BookingText(["Freizeit", "Sonstiges"], { name: "PLAYSTATION" }), "Freizeit");
+});
+
+test("neue eindeutige Buchungen werden nicht durch einen alten KI-Rückstau blockiert", () => {
+  const data = household();
+  data.categories = ["Einkauf", "Sonstiges"];
+  data.months["2026-01"] = {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} }, manualIncome: [], notes: "",
+    manualExpenses: Array.from({ length: 90 }, (_, index) => ({
+      id: `old-${index}`, date: "2026-01-01", name: `Unbekannt ${index}`, actual: 1,
+      category: "Sonstiges", bankingProvider: "N26", bankingTransactionId: `old-bank-${index}`,
+    })),
+  };
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} }, manualIncome: [], notes: "",
+    manualExpenses: [{
+      id: "dm-new", date: "2026-09-19", name: "DM DROGERIE SAGT DANKE", actual: 8.5,
+      category: "Sonstiges", bankingProvider: "N26", bankingTransactionId: "dm-new-bank",
+    }],
+  };
+  const batch = n26ExpenseClassificationBatch(data, { limit: 80 });
+  assert.equal(batch.items[0].transactionId, "dm-new-bank");
+  assert.equal(batch.items[0].suggestedCategory, "Einkauf");
 });
 
 test("bereits falsch kategorisierte Fixkosten werden erneut geprüft und entfernt", () => {

@@ -1206,6 +1206,41 @@ textarea:focus-visible {
   text-align: right;
 }
 
+.currency-input {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.currency-input .cell-input,
+.currency-input .field-input {
+  padding-right: 30px;
+}
+
+.currency-input-symbol {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  z-index: 1;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.readonly-booking-text {
+  display: block;
+  min-width: 0;
+  padding: 7px 8px;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cell-input.is-plan {
   background: var(--yellow);
 }

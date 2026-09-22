@@ -5,6 +5,20 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.8] - 2026-09-22
+
+### Behoben
+
+- Eindeutige N26-Buchungstexte werden vor älteren unklaren KI-Fällen verarbeitet; ein Rückstau kann aktuelle Kategorisierungen nicht mehr blockieren.
+- Die festen Buchungstextregeln erkennen zusätzlich Tankstellen, Spieleplattformen, Tierbedarf und Friseure und ordnen sie ausschließlich passenden vorhandenen Stammdatenkategorien zu.
+- Die erste automatische Klassifizierung beginnt bereits drei Sekunden nach dem Serverstart.
+
+### Geändert
+
+- Die Monatskacheln verwenden „Betrag“ statt „Ist“ und zeigen an bearbeitbaren Geldfeldern dauerhaft das Eurozeichen.
+- Buchungsbeschreibungen in „Einnahmen“ und „Weitere Ausgaben“ sind schreibgeschützt.
+- Die Spalte „Eingang“ wurde aus der Kachel „Einnahmen“ entfernt.
+
 ## [1.4.7] - 2026-09-22
 
 ### Behoben
@@ -362,7 +376,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.7...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.8...HEAD
+[1.4.8]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.7...v1.4.8
 [1.4.7]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.6...v1.4.7
 [1.3.8]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.7...v1.3.8
 [1.3.7]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.6...v1.3.7

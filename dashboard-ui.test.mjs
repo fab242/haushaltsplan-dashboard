@@ -86,12 +86,16 @@ test("Bargeldeinnahmen sind grün markiert und aus den Summen ausgeschlossen", (
   assert.match(styles, /\.data-table tr\.is-cash-income td/);
 });
 
-test("Einnahmen und weitere Ausgaben sind in den Monatskacheln reine Ist-Werte", () => {
+test("Einnahmen und weitere Ausgaben zeigen Betragsspalten ohne Eingangsspalte", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   assert.doesNotMatch(app, /data-field="includeInPlan"/);
   assert.doesNotMatch(app, />Zum Plan addieren</);
-  assert.match(app, /<th>Eingang<\/th><th>Ist<\/th><th>Zahlung<\/th>/);
-  assert.match(app, /<th>Kategorie<\/th><th>Ist<\/th><th>Status<\/th>/);
+  assert.match(app, /<th>Konto<\/th><th>Betrag<\/th><th>Zahlung<\/th>/);
+  assert.match(app, /<th>Kategorie<\/th><th>Betrag<\/th><th>Status<\/th>/);
+  assert.doesNotMatch(app, /<th>Eingang<\/th>/);
+  assert.match(app, /readonly-booking-text/);
+  assert.doesNotMatch(app, /data-label="Beschreibung">\$\{manual \? `<input/);
+  assert.match(app, /currency-input-symbol/);
   assert.match(app, /const oneOffIncomePlan = 0/);
   assert.match(app, /const otherPlan = 0/);
 });
@@ -191,10 +195,10 @@ test("KI-Automatik läuft im Hintergrund, protokolliert Änderungen und bereinig
   assert.match(styles, /\.ai-change-list/);
 });
 
-test("Weitere Ausgaben zeigen nur eine Ist-Gesamtsumme und KI-Automatik ist erneut ausführbar", () => {
+test("Weitere Ausgaben zeigen nur eine Betragssumme und KI-Automatik ist erneut ausführbar", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
-  assert.match(app, /data-label="Ist">\$\{money\(summary\.otherActual\)\}/);
+  assert.match(app, /data-label="Betrag">\$\{money\(summary\.otherActual\)\}/);
   assert.doesNotMatch(app, /data-label="Plan">\$\{money\(summary\.otherPlan\)\}/);
   assert.doesNotMatch(app, /data-label="Plan">\$\{money\(summary\.incomePlan\)\}/);
   assert.match(app, /data-action="run-admin-automation"/);
