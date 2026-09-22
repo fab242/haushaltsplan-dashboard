@@ -1154,6 +1154,7 @@
         : `data-month-section="income" data-month-id="${escapeHtml(item.id)}"`;
       const isCash = manual && item.type === "Bargeld";
       const isTransfer = manual && item.type === "Umbuchung";
+      const amountEditable = manual && !isBankManagedEntry(item);
       const accountName = item.bankingAccount || item.account || "–";
       const rowState = isCash
         ? ' class="is-cash-income" title="Bargeld – wird nicht in den Summen berücksichtigt"'
@@ -1164,7 +1165,7 @@
         <td data-label="Typ">${manual ? `<select class="cell-select${isCash ? " is-cash" : ""}" ${attrs} data-field="type"><option value="Einmalig"${!isCash && !isTransfer ? " selected" : ""}>Einmalig</option><option value="Bargeld"${isCash ? " selected" : ""}>Bargeld</option><option value="Umbuchung"${isTransfer ? " selected" : ""}>Umbuchung</option></select>` : escapeHtml(item.type || "Regelmäßig")}</td>
         <td data-label="Beschreibung"><span class="readonly-booking-text">${escapeHtml(item.name)}</span></td>
         <td data-label="Konto"><span class="readonly-booking-text">${escapeHtml(accountName)}</span></td>
-        <td data-label="Betrag">${manual ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : `<span class="number-cell">${item.paymentDate ? money(item.actual) : "–"}</span>`}</td>
+        <td data-label="Betrag">${amountEditable ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : `<span class="number-cell">${(manual || item.paymentDate) && item.actual !== null && item.actual !== undefined ? money(item.actual) : "–"}</span>`}</td>
         <td data-label="Zahlung">${manual ? `<div class="manual-income-payment ${item.paymentDate ? "is-paid" : "is-open"}">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "income", true)}${item.paymentDate ? `<span class="manual-income-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>` : `<div class="loan-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"><strong>${item.paymentDate ? "Erhalten" : "Noch offen"}</strong>${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>`}</td>
       </tr>`;
     }).join("");

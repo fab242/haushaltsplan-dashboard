@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.10] - 2026-09-22
+
+### Geändert
+
+- Automatisch übernommene N26-Einnahmen zeigen ihren Betrag schreibgeschützt; nur manuell hinzugefügte Einnahmen und Bargeldeinnahmen bleiben editierbar.
+
 ## [1.4.9] - 2026-09-22
 
 ### Hinzugefügt
@@ -387,7 +393,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.9...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.10...HEAD
+[1.4.10]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.9...v1.4.10
 [1.4.9]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.8...v1.4.9
 [1.4.8]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.7...v1.4.8
 [1.4.7]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.6...v1.4.7
