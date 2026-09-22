@@ -50,8 +50,8 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.doesNotMatch(app, /Buchungen anzeigen|Buchung anpassen/);
   assert.doesNotMatch(app, /Noch nicht zugeordnete N26-Buchungen/);
   assert.doesNotMatch(app, /assign-unassigned-n26|assign-all-unassigned-n26/);
-  assert.doesNotMatch(app, /data\.settings\.n26CategoryRules|adoptKnownN26Transactions|n26MerchantKey/);
-  assert.match(app, /delete candidate\.settings\.n26CategoryRules/);
+  assert.match(app, /function learnN26CategoryRule/);
+  assert.match(app, /data\.settings\.n26CategoryRules\[key\] = entry\.category/);
   assert.match(server, /runBackgroundAutomation\("banking-sync"\)/);
   assert.match(server, /autoClassifyN26Expenses/);
   assert.match(app, /const otherPlan = 0/);
@@ -95,6 +95,9 @@ test("Einnahmen und weitere Ausgaben zeigen Betragsspalten ohne Eingangsspalte",
   assert.doesNotMatch(app, /<th>Eingang<\/th>/);
   assert.match(app, /readonly-booking-text/);
   assert.doesNotMatch(app, /data-label="Beschreibung">\$\{manual \? `<input/);
+  assert.match(app, /const accountName = item\.bankingAccount \|\| item\.account \|\| "–"/);
+  assert.doesNotMatch(app, /data-label="Konto">\$\{manual \? `<input/);
+  assert.doesNotMatch(app, /data-label="Datum">\$\{manual \? `<input/);
   assert.match(app, /currency-input-symbol/);
   assert.match(app, /const oneOffIncomePlan = 0/);
   assert.match(app, /const otherPlan = 0/);

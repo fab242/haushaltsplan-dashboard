@@ -749,6 +749,21 @@ test("neue eindeutige Buchungen werden nicht durch einen alten KI-Rückstau bloc
   assert.equal(batch.items[0].suggestedCategory, "Einkauf");
 });
 
+test("manuell gelernte Händlerkategorie hat Vorrang vor allgemeinen Buchungstextregeln", () => {
+  const data = household();
+  data.categories = ["Drogerie", "Einkauf", "Sonstiges"];
+  data.settings.n26CategoryRules = { "dm drogerie sagt danke": "Drogerie" };
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} }, manualIncome: [], notes: "",
+    manualExpenses: [{
+      id: "dm-new", date: "2026-09-20", name: "DM DROGERIE SAGT DANKE", actual: 8.5,
+      category: "Sonstiges", categorySource: "pending-ai", bankingProvider: "N26", bankingTransactionId: "dm-new-bank",
+    }],
+  };
+  const batch = n26ExpenseClassificationBatch(data);
+  assert.equal(batch.items[0].suggestedCategory, "Drogerie");
+});
+
 test("bereits falsch kategorisierte Fixkosten werden erneut geprüft und entfernt", () => {
   const data = household();
   data.categories = ["Familie", "Bank", "Sonstiges"];

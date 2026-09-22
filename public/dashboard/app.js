@@ -304,10 +304,10 @@
     candidate.settings.quarterMonths ||= [3, 6, 9, 12];
     candidate.settings.serverAddress ||= window.location.hostname;
     candidate.settings.serverPort ||= 7777;
-    if (Object.hasOwn(candidate.settings, "n26CategoryRules")) {
-      delete candidate.settings.n26CategoryRules;
-      pendingManualFieldCleanup = true;
-    }
+    candidate.settings.n26CategoryRules = candidate.settings.n26CategoryRules
+      && typeof candidate.settings.n26CategoryRules === "object"
+      && !Array.isArray(candidate.settings.n26CategoryRules)
+      ? candidate.settings.n26CategoryRules : {};
     candidate.aiAnalyses = candidate.aiAnalyses && typeof candidate.aiAnalyses === "object" && !Array.isArray(candidate.aiAnalyses) ? candidate.aiAnalyses : {};
     const carryoverBaseline = candidate.settings.carryoverBaseline;
     if (!carryoverBaseline
@@ -413,6 +413,22 @@
       .filter(Boolean))]
       .sort((left, right) => left.localeCompare(right, "de"));
     if (!candidate.categories.includes("Sonstiges")) candidate.categories.push("Sonstiges");
+    // In älteren Versionen blieb nach einer manuellen Korrektur die Quelle
+    // „pending-ai“ erhalten. Diese eindeutig vom Benutzer korrigierten
+    // N26-Zeilen werden einmalig in vorrangige Händlerregeln übernommen.
+    for (const month of Object.values(candidate.months)) {
+      for (const expense of month.manualExpenses || []) {
+        if (!isBankManagedEntry(expense)
+          || String(expense.categorySource || "") !== "pending-ai"
+          || !expense.category || expense.category === "Sonstiges") continue;
+        const key = n26MerchantRuleKey(expense);
+        if (!key) continue;
+        candidate.settings.n26CategoryRules[key] = expense.category;
+        expense.categorySource = "manual-rule";
+        expense.categoryConfidence = 1;
+        pendingManualFieldCleanup = true;
+      }
+    }
     return candidate;
   }
 
@@ -770,6 +786,31 @@
 
   const dataClone = (value) => structuredClone(value);
 
+  function n26MerchantRuleKey(entry) {
+    return String(entry?.bankingCounterparty || entry?.name || entry?.note || "")
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      .replace(/\b(gmbh|ag|se|sarl|ltd|inc|deutschland|niederlassung)\b/g, " ")
+      .replace(/[^a-z0-9]+/g, " ").trim();
+  }
+
+  function learnN26CategoryRule(entry) {
+    if (!isBankManagedEntry(entry)) return false;
+    const key = n26MerchantRuleKey(entry);
+    if (!key) return false;
+    data.settings.n26CategoryRules ||= {};
+    if (!entry.category || entry.category === "Sonstiges") {
+      if (!Object.hasOwn(data.settings.n26CategoryRules, key)) return false;
+      delete data.settings.n26CategoryRules[key];
+      entry.categorySource = "pending-ai";
+      return true;
+    }
+    data.settings.n26CategoryRules[key] = entry.category;
+    entry.categorySource = "manual-rule";
+    entry.categoryConfidence = 1;
+    entry.categoryUpdatedAt = new Date().toISOString();
+    return true;
+  }
+
   function isBankManagedEntry(entry) {
     return Boolean(String(entry?.bankingTransactionId || "").trim());
   }
@@ -1113,6 +1154,7 @@
         : `data-month-section="income" data-month-id="${escapeHtml(item.id)}"`;
       const isCash = manual && item.type === "Bargeld";
       const isTransfer = manual && item.type === "Umbuchung";
+      const accountName = item.bankingAccount || item.account || "–";
       const rowState = isCash
         ? ' class="is-cash-income" title="Bargeld – wird nicht in den Summen berücksichtigt"'
         : isTransfer
@@ -1121,7 +1163,7 @@
       return `<tr${rowState}>
         <td data-label="Typ">${manual ? `<select class="cell-select${isCash ? " is-cash" : ""}" ${attrs} data-field="type"><option value="Einmalig"${!isCash && !isTransfer ? " selected" : ""}>Einmalig</option><option value="Bargeld"${isCash ? " selected" : ""}>Bargeld</option><option value="Umbuchung"${isTransfer ? " selected" : ""}>Umbuchung</option></select>` : escapeHtml(item.type || "Regelmäßig")}</td>
         <td data-label="Beschreibung"><span class="readonly-booking-text">${escapeHtml(item.name)}</span></td>
-        <td data-label="Konto">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.account || "")}" ${attrs} data-field="account" />` : `<span class="muted-cell">${escapeHtml(item.account || "")}</span>`}</td>
+        <td data-label="Konto"><span class="readonly-booking-text">${escapeHtml(accountName)}</span></td>
         <td data-label="Betrag">${manual ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : `<span class="number-cell">${item.paymentDate ? money(item.actual) : "–"}</span>`}</td>
         <td data-label="Zahlung">${manual ? `<div class="manual-income-payment ${item.paymentDate ? "is-paid" : "is-open"}">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "income", true)}${item.paymentDate ? `<span class="manual-income-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>` : `<div class="loan-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"><strong>${item.paymentDate ? "Erhalten" : "Noch offen"}</strong>${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>`}</td>
       </tr>`;
@@ -1156,7 +1198,7 @@
         : `data-month-section="oneOffExpenses" data-month-id="${escapeHtml(item.id)}"`;
       return `<tr>
         <td class="select-cell">${bulkCheckbox(scope, item.id, item.name)}</td>
-        <td data-label="Datum">${manual ? `<input class="cell-input is-plan" type="date" value="${escapeHtml(item.date || "")}" ${attrs} data-field="date" />` : escapeHtml(item.date || "")}</td>
+        <td data-label="Datum"><span class="readonly-booking-text">${escapeHtml(item.date ? shortDate(item.date) : "–")}</span></td>
         <td data-label="Beschreibung"><span class="readonly-booking-text">${escapeHtml(item.name)}</span></td>
         <td data-label="Kategorie">${manual ? categorySelect(item.category, `${attrs} data-field="category"`) : escapeHtml(item.category)}</td>
         <td data-label="Betrag">${actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`)}</td>
@@ -1998,6 +2040,9 @@
     item[target.dataset.field] = target.dataset.type === "number"
       ? num(target.value)
       : target.dataset.type === "boolean" ? target.checked : target.value;
+    if (collection === "manualExpenses" && target.dataset.field === "category") {
+      learnN26CategoryRule(item);
+    }
     if (collection === "manualIncome" && target.dataset.field === "status") {
       if (target.value === "Erhalten") {
         item.paymentDate ||= defaultReceiptDate();

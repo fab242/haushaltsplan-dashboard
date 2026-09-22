@@ -627,7 +627,7 @@ export function importUnmatchedN26Income(source, transactions, importedAt = new 
 }
 
 function n26MerchantKey(transaction) {
-  return String(transaction?.counterparty || transaction?.name || transaction?.remittance || "")
+  return String(transaction?.counterparty || transaction?.bankingCounterparty || transaction?.name || transaction?.remittance || transaction?.note || "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/\b(gmbh|ag|se|sarl|ltd|inc|deutschland|niederlassung)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ").trim();
@@ -737,7 +737,17 @@ export function n26ExpenseClassificationBatch(source, { limit = 80 } = {}) {
       const classificationId = expenseClassificationId(expense, monthKey);
       const amountMatches = dueFixedCosts.filter((fixedCost) => cents(fixedCost.amount) === cents(expense.actual ?? expense.amount));
       const suggestedFixedCostId = amountMatches.length === 1 ? String(amountMatches[0].id) : "";
-      const suggestedCategory = categoryFromN26BookingText(categories, expense);
+      // Manuell gelernte Händlerregeln haben Vorrang vor allgemeinen
+      // Buchungstextregeln und der externen KI. So wird eine bestätigte
+      // Korrektur nicht beim nächsten Automatiklauf wieder überschrieben.
+      const inferredCategory = inferN26ExpenseCategory(data, expense);
+      const manuallyConfirmedCategory = String(expense.categorySource || "") === "pending-ai"
+        && String(expense.category || "Sonstiges") !== "Sonstiges";
+      const suggestedCategory = manuallyConfirmedCategory
+        ? String(expense.category)
+        : inferredCategory.source === "merchant-rule"
+          ? inferredCategory.category
+          : categoryFromN26BookingText(categories, expense);
       const categoryNeedsCorrection = suggestedCategory && suggestedCategory !== String(expense.category || "");
       if (!classificationId || (!pendingClassification && !suggestedFixedCostId && !categoryNeedsCorrection)) continue;
       items.push({

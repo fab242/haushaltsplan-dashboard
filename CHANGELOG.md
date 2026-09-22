@@ -5,6 +5,17 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.9] - 2026-09-22
+
+### Hinzugefügt
+
+- Manuelle Kategorieänderungen an N26-Ausgaben werden als dauerhafte Händlerregel gelernt und bei künftigen Buchungen vorrangig wiederverwendet.
+
+### Geändert
+
+- Das Konto in der Einnahmenkachel ist schreibgeschützt und zeigt bei Bankbuchungen das tatsächliche Empfängerkonto.
+- Das Buchungsdatum in „Weitere Ausgaben“ ist schreibgeschützt.
+
 ## [1.4.8] - 2026-09-22
 
 ### Behoben
@@ -376,7 +387,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.8...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.9...HEAD
+[1.4.9]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.8...v1.4.9
 [1.4.8]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.7...v1.4.8
 [1.4.7]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.6...v1.4.7
 [1.3.8]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.3.7...v1.3.8
