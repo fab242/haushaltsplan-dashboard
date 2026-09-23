@@ -1173,32 +1173,21 @@
   }
 
   function configuredBankAccountName(item) {
-    // Ohne tatsächlich zugeordnete Bankbuchung gilt das in den Stammdaten
-    // geplante Konto. Erst nach Zahlungseingang wird der eigene Name des
-    // realen Empfängerkontos aus der Bankkonto-Konfiguration angezeigt.
-    if (!String(item.bankingTransactionId || "").trim()) {
-      return String(item.account || "–");
-    }
     const banking = ui.banking || {};
     const accounts = Array.isArray(banking.accounts) ? banking.accounts : [];
     const transactions = Array.isArray(banking.transactions) ? banking.transactions : [];
-    const normalizedPlannedName = String(item.account || "").trim().toLocaleLowerCase("de");
-    const plannedAccount = accounts.find((entry) => normalizedPlannedName && [entry.custom_name, entry.display_name]
-      .some((name) => String(name || "").trim().toLocaleLowerCase("de") === normalizedPlannedName));
-    // Bei regelmäßigen Einnahmen ist das in den Stammdaten gewählte Konto
-    // maßgeblich. N26 darf einen Zahlungseingang nicht fälschlich einem
-    // Space zuordnen und damit die Planangabe überschreiben.
-    if (item.kind === "income") {
-      return String(plannedAccount?.custom_name || plannedAccount?.display_name || item.account || "–");
-    }
-    // Externe N26-Gutschriften gehen standardmäßig auf das konfigurierte
-    // Hauptkonto. Dies verhindert, dass von der Bank doppelt bzw. einem
-    // Space zugeordnete Umsatzdaten als Eingangskonto angezeigt werden.
-    const mainAccount = accounts.find((entry) => /^hauptkonto$/i.test(String(entry.custom_name || "").trim()))
-      || accounts.find((entry) => /^hauptkonto$/i.test(String(entry.display_name || "").trim()));
-    if (/^n26$/i.test(String(item.bankingProvider || "")) && mainAccount) {
+    // Für regelmäßige Einnahmen und N26-Gutschriften ist das in der
+    // Bankkonto-Konfiguration benannte Hauptkonto maßgeblich. Dadurch
+    // können alte Planwerte oder fehlerhafte Space-IDs („Dienstreise“)
+    // die Anzeige nicht mehr überschreiben.
+    const mainAccount = accounts.find((entry) => /hauptkonto/i.test(String(entry.custom_name || "").trim()))
+      || accounts.find((entry) => /hauptkonto/i.test(String(entry.display_name || "").trim()));
+    if (mainAccount && (item.kind === "income" || /^n26$/i.test(String(item.bankingProvider || "")))) {
       return String(mainAccount.custom_name || mainAccount.display_name || "Hauptkonto");
     }
+    // Nur manuell angelegte Einnahmen und Bargeld ohne Bankbezug verwenden
+    // weiterhin ihr ausdrücklich gespeichertes Konto.
+    if (!String(item.bankingTransactionId || "").trim()) return String(item.account || "–");
     const transaction = transactions.find((entry) => String(entry.external_id || "") === String(item.bankingTransactionId || ""));
     const accountUid = String(item.bankingAccountUid || transaction?.account_uid || "");
     const storedName = String(item.bankingAccount || item.account || "").trim();

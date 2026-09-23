@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.14] - 2026-09-23
+
+### Behoben
+
+- Regelmäßige Einnahmen und N26-Gutschriften priorisieren nun konsequent den in der Bankkonto-Konfiguration enthaltenen eigenen Namen „Hauptkonto“. Alte Plankontowerte und fehlerhafte Space-Zuordnungen werden ignoriert.
+
 ## [1.4.13] - 2026-09-22
 
 ### Behoben
@@ -412,7 +418,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.13...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.14...HEAD
+[1.4.14]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.13...v1.4.14
 [1.4.13]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.12...v1.4.13
 [1.4.12]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.11...v1.4.12
 [1.4.11]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.10...v1.4.11

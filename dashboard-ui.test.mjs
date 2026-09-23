@@ -97,11 +97,10 @@ test("Einnahmen und weitere Ausgaben zeigen Betragsspalten ohne Eingangsspalte",
   assert.doesNotMatch(app, /data-label="Beschreibung">\$\{manual \? `<input/);
   assert.match(app, /const accountName = configuredBankAccountName\(item\)/);
   assert.match(app, /function configuredBankAccountName/);
-  assert.match(app, /if \(!String\(item\.bankingTransactionId \|\| ""\)\.trim\(\)\)/);
+  assert.match(app, /if \(!String\(item\.bankingTransactionId \|\| ""\)\.trim\(\)\) return String/);
   assert.match(app, /return String\(item\.account \|\| "–"\)/);
-  assert.match(app, /if \(item\.kind === "income"\)/);
-  assert.match(app, /\^hauptkonto\$\/i/);
-  assert.match(app, /\^n26\$\/i\.test\(String\(item\.bankingProvider/);
+  assert.match(app, /mainAccount && \(item\.kind === "income" \|\| \/\^n26\$\/i\.test/);
+  assert.match(app, /\/hauptkonto\/i\.test\(String\(entry\.custom_name/);
   assert.match(app, /account\?\.custom_name \|\| account\?\.display_name \|\| transaction\?\.account_name/);
   assert.match(app, /const amountEditable = manual && !isBankManagedEntry\(item\)/);
   assert.match(app, /data-label="Betrag">\$\{amountEditable \? actualInput/);
