@@ -46,9 +46,11 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.match(app, /historicalRemainder/);
   assert.match(app, /const expectedMonthEndSalary/);
   assert.match(app, /gehalt\|lohn\|salary/i);
-  assert.match(app, /const income = current\.incomeActual \+ remainingIncome/);
-  assert.match(app, /forecast\.remainingIncome/);
-  assert.match(app, /Monatsendgehalt erwartet/);
+  assert.match(app, /const income = current\.incomeActual \+ openCurrentIncome/);
+  assert.match(app, /const expectedBankIncome = openCurrentIncome \+ expectedMonthEndSalary/);
+  assert.match(app, /forecast\.expectedBankIncome/);
+  assert.match(app, /Bevorstehender Gehaltseingang/);
+  assert.match(app, /als Einnahme gehört er zum Folgemonat/);
   assert.match(app, /zeitanteiliger Rest/);
   assert.match(app, /N26-KI-Zuordnung/);
   assert.match(app, /Neue N26-Buchungen werden im Hintergrund/);
