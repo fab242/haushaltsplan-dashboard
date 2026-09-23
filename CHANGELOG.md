@@ -5,6 +5,14 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.17] - 2026-09-23
+
+### Geändert
+
+- Die N26-Monatsendprognose berücksichtigt ausschließlich Einnahmen und noch offene Ausgaben des ausgewählten Budgetmonats.
+- Ein dem Folgemonat zugeordnetes kommendes Gehalt wird im aktuellen Monat weder als Einnahme noch als erwarteter Kontoeingang berücksichtigt.
+- Bereits gebuchte Kosten bleiben ausschließlich im aktuellen N26-Stand enthalten; abgezogen werden nur noch offene Fixkosten, Kreditraten und weitere Ausgaben des Monats.
+
 ## [1.4.16] - 2026-09-23
 
 ### Behoben
@@ -433,7 +441,8 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 - Home-Assistant-Integration und native Dashboard-Karte.
 - Manuelle Bargeldeinnahmen ohne Einfluss auf Budgetberechnungen.
 
-[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.16...HEAD
+[Unreleased]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.17...HEAD
+[1.4.17]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.16...v1.4.17
 [1.4.16]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.15...v1.4.16
 [1.4.15]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.14...v1.4.15
 [1.4.14]: https://github.com/fab242/haushaltsplan-dashboard/compare/v1.4.13...v1.4.14

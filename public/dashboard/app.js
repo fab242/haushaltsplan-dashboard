@@ -723,18 +723,7 @@
     const openCurrentIncome = sum(currentModel.income
       .filter((item) => item.kind === "income" && !item.paymentDate && item.status !== "Erhalten")
       .map((item) => item.plan));
-    const salaryIncomeIds = new Set(data.recurringIncome
-      .filter((item) => item.availabilityOffset !== 0
-        && /gehalt|lohn|salary/i.test(`${item.name || ""} ${item.bankMatch || ""}`))
-      .map((item) => item.id));
-    const followingBudgetModel = monthModel(monthIndex + 1);
-    const expectedMonthEndSalary = periodSerial === currentSerial && remainingDays > 0
-      ? sum(followingBudgetModel.income
-        .filter((item) => item.kind === "income" && salaryIncomeIds.has(item.id)
-          && !item.paymentDate && item.status !== "Erhalten")
-        .map((item) => item.plan))
-      : 0;
-    const expectedBankIncome = openCurrentIncome + expectedMonthEndSalary;
+    const expectedBankIncome = openCurrentIncome;
     const openOtherPlan = sum(currentModel.other.filter((item) => item.status !== "Bezahlt").map((item) => item.plan));
     let remainingOther;
     if (periodSerial < currentSerial) remainingOther = 0;
@@ -745,9 +734,9 @@
       remainingOther = Math.max(openOtherPlan, historicalRemainder);
     }
     const estimatedOther = classifiedOtherActual + remainingOther;
-    // Die Einnahmenprognose bleibt im ausgewählten Budgetmonat. Ein Gehalt,
-    // das erst dem Folgemonat zugeordnet wird, verändert nur den erwarteten
-    // Bankstand – nicht die Einnahmensumme dieses Monats.
+    // Einnahmen und Kontostandsprognose bleiben strikt im ausgewählten
+    // Budgetmonat. Ein Gehalt des Folgemonats wird weder als Einnahme noch
+    // als bevorstehender Kontoeingang des aktuellen Monats berücksichtigt.
     const income = current.incomeActual + openCurrentIncome;
     const expenses = current.fixedPlan + current.loanPlan + estimatedOther;
     return {
@@ -761,10 +750,9 @@
       income,
       expectedBankIncome,
       openCurrentIncome,
-      expectedMonthEndSalary,
       expenses,
       balance: income - expenses,
-      cashFlowBalance: income + expectedMonthEndSalary - expenses,
+      cashFlowBalance: income - expenses,
       remainingOther,
     };
   }
@@ -1450,7 +1438,6 @@
         rows: [
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
           { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Nur ${MONTHS[ui.month]}: bereits erfasst ${money(summary.incomeActual)} · noch offen ${money(forecast.openCurrentIncome)}` },
-          ...(forecast.expectedMonthEndSalary > 0 ? [{ label: "Bevorstehender Gehaltseingang", value: `+ ${money(forecast.expectedMonthEndSalary)}`, note: "Nur im N26-Monatsendstand berücksichtigt; als Einnahme gehört er zum Folgemonat." }] : []),
           { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.timeAdjusted ? `Bereits gebucht plus zeitanteiliger Rest für ${forecast.remainingDays} verbleibende Tage; Fixkosten und Kredite ausgeschlossen` : forecast.comparisonMonthCount ? `Ø aus ${forecast.comparisonMonthCount} Vormonaten; Fixkosten und Kredite ausgeschlossen` : "Planwert; Fixkosten und Kredite werden getrennt gerechnet" },
           { label: "Gesamtausgaben prognostiziert", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
           ...(remainingFixedExpenses > 0 ? [{ label: "Noch offene Fixkosten", value: `− ${money(remainingFixedExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
