@@ -720,6 +720,21 @@
     const daysInMonth = new Date(period.year, period.month + 1, 0).getDate();
     const remainingDays = periodSerial === currentSerial ? Math.max(0, daysInMonth - today.getDate()) : periodSerial > currentSerial ? daysInMonth : 0;
     const remainingMonthShare = daysInMonth ? remainingDays / daysInMonth : 0;
+    const openCurrentIncome = sum(currentModel.income
+      .filter((item) => item.kind === "income" && !item.paymentDate && item.status !== "Erhalten")
+      .map((item) => item.plan));
+    const salaryIncomeIds = new Set(data.recurringIncome
+      .filter((item) => item.availabilityOffset !== 0
+        && /gehalt|lohn|salary/i.test(`${item.name || ""} ${item.bankMatch || ""}`))
+      .map((item) => item.id));
+    const followingBudgetModel = monthModel(monthIndex + 1);
+    const expectedMonthEndSalary = periodSerial === currentSerial && remainingDays > 0
+      ? sum(followingBudgetModel.income
+        .filter((item) => item.kind === "income" && salaryIncomeIds.has(item.id)
+          && !item.paymentDate && item.status !== "Erhalten")
+        .map((item) => item.plan))
+      : 0;
+    const remainingIncome = openCurrentIncome + expectedMonthEndSalary;
     const openOtherPlan = sum(currentModel.other.filter((item) => item.status !== "Bezahlt").map((item) => item.plan));
     let remainingOther;
     if (periodSerial < currentSerial) remainingOther = 0;
@@ -730,7 +745,11 @@
       remainingOther = Math.max(openOtherPlan, historicalRemainder);
     }
     const estimatedOther = classifiedOtherActual + remainingOther;
-    const income = current.incomePlan;
+    // Die Prognose startet bei den tatsächlich gebuchten Einnahmen. Offene
+    // Planposten und ein noch im laufenden Kalendermonat erwartetes Gehalt,
+    // das dem Folgemonat zur Verfügung steht, kommen separat hinzu. Dadurch
+    // mindern bereits gebuchte Einmaleinnahmen das erwartete Gehalt nicht.
+    const income = current.incomeActual + remainingIncome;
     const expenses = current.fixedPlan + current.loanPlan + estimatedOther;
     return {
       comparisonMonthCount: completedMonths.length,
@@ -741,6 +760,9 @@
       remainingMonthShare,
       timeAdjusted: periodSerial === currentSerial,
       income,
+      remainingIncome,
+      openCurrentIncome,
+      expectedMonthEndSalary,
       expenses,
       balance: income - expenses,
       remainingOther,
@@ -1338,7 +1360,7 @@
       ? `Nur für ${MONTHS[selectedPeriod.month]} ${selectedPeriod.year} gesetzt`
       : "Nur gebuchte Ist-Werte; Gehalt vom Monatsende wird im folgenden Budgetmonat gezählt.";
     const forecast = forecastForMonth(ui.month);
-    const remainingForecastIncome = Math.max(0, Number(forecast.income || 0) - Number(summary.incomeActual || 0));
+    const remainingForecastIncome = Math.max(0, Number(forecast.remainingIncome || 0));
     const remainingFixedExpenses = sum(model.fixed.filter((item) => !item.paymentDate).map((item) => item.plan));
     const remainingLoanExpenses = sum(model.loans.filter((item) => !item.paymentDate).map((item) => item.plan));
     const remainingOtherExpenses = Math.max(0, Number(forecast.remainingOther || 0));
@@ -1427,7 +1449,7 @@
         copy: n26Balance === null ? "Schätzt den Monatsendstand aus Planwerten." : "Rechnet vom aktuellen N26-Stand nur noch die offenen Planposten bis Monatsende weiter.",
         rows: [
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
-          { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Plan ${money(summary.incomePlan)} · bereits erfasst ${money(summary.incomeActual)}` },
+          { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Bereits erfasst ${money(summary.incomeActual)}${forecast.expectedMonthEndSalary > 0 ? ` · Monatsendgehalt erwartet ${money(forecast.expectedMonthEndSalary)}` : ` · noch offen ${money(forecast.openCurrentIncome)}`}` },
           { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.timeAdjusted ? `Bereits gebucht plus zeitanteiliger Rest für ${forecast.remainingDays} verbleibende Tage; Fixkosten und Kredite ausgeschlossen` : forecast.comparisonMonthCount ? `Ø aus ${forecast.comparisonMonthCount} Vormonaten; Fixkosten und Kredite ausgeschlossen` : "Planwert; Fixkosten und Kredite werden getrennt gerechnet" },
           { label: "Gesamtausgaben prognostiziert", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
           ...(remainingFixedExpenses > 0 ? [{ label: "Noch offene Fixkosten", value: `− ${money(remainingFixedExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
