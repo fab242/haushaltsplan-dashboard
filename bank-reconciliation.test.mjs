@@ -194,6 +194,46 @@ test("Gehalt wird anhand des Lohntexts auch bei abweichendem Betrag erkannt", ()
   assert.equal(result.data.months["2026-08"].actuals.income.salary.actual, 3412.88);
 });
 
+test("eindeutiger Gehaltseingang am Monatsende übernimmt trotz neutralem Buchungstext den echten N26-Betrag", () => {
+  const data = household();
+  data.recurringIncome = [{
+    id: "salary", name: "Gehalt", account: "Hauptkonto", frequency: "monthly",
+    availabilityOffset: 1, amount: 3239.44, amountSchedule: [], bankMatch: "",
+  }];
+  data.months["2026-09"] = {
+    actuals: { income: {}, fixed: {}, loans: {}, oneOffExpenses: {} },
+    manualIncome: [{
+      id: "n26-income-payroll-october", name: "COMPUTACENTER AG", actual: 3578.91,
+      status: "Erhalten", date: "2026-09-30", paymentDate: "2026-09-30",
+      bankingTransactionId: "payroll-october",
+    }],
+    manualExpenses: [], notes: "",
+  };
+  const result = reconcileN26Income(data, [transaction({
+    external_id: "payroll-october", booking_date: "2026-09-30", value_date: "2026-09-30",
+    amount: 3578.91, account_name: "Hauptkonto", counterparty: "COMPUTACENTER AG",
+    remittance: "Abrechnung 10009028/202609",
+  })]);
+  assert.equal(result.matched, 1);
+  assert.equal(result.data.months["2026-10"].actuals.income.salary.actual, 3578.91);
+  assert.equal(result.data.months["2026-10"].actuals.income.salary.status, "Erhalten");
+  assert.equal(result.data.months["2026-10"].actuals.income.salary.paymentDate, "2026-09-30");
+  assert.equal(result.data.months["2026-09"].manualIncome.length, 0);
+});
+
+test("kleine unbekannte N26-Gutschrift wird nicht fälschlich als Gehalt erkannt", () => {
+  const data = household();
+  data.recurringIncome = [{
+    id: "salary", name: "Gehalt", account: "Hauptkonto", frequency: "monthly",
+    availabilityOffset: 1, amount: 3239.44, amountSchedule: [], bankMatch: "",
+  }];
+  const result = reconcileN26Income(data, [transaction({
+    external_id: "private-refund", booking_date: "2026-09-30", value_date: "2026-09-30",
+    amount: 125, account_name: "Hauptkonto", counterparty: "Max Mustermann", remittance: "Auslage",
+  })]);
+  assert.equal(result.matched, 0);
+});
+
 test("unbekannte N26-Gutschrift wird als einmalige Einnahme im Buchungsmonat importiert", () => {
   const data = household();
   const result = importUnmatchedN26Income(data, [transaction({

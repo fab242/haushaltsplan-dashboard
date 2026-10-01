@@ -5,6 +5,14 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.18] - 2026-10-01
+
+### Behoben
+
+- Ein eindeutiger Gehaltseingang zum Monatsende wird auch bei einem höheren, vom Plan abweichenden Betrag anhand der tatsächlichen N26-Buchung übernommen.
+- Ein bereits als einmalige Einnahme importierter Gehaltseingang wird automatisch dem regelmäßigen Gehalt des Folgemonats zugeordnet und nicht zusätzlich als erwartete Einnahme berechnet.
+- Kleine oder unplausible Gutschriften werden durch die neue Gehaltserkennung nicht als Gehalt eingestuft.
+
 ## [1.4.17] - 2026-09-23
 
 ### Geändert

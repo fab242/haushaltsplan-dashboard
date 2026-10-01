@@ -59,6 +59,29 @@ function accountMatches(item, transaction) {
   return Boolean(planned && booked && (planned === booked || planned.includes(booked) || booked.includes(planned)));
 }
 
+function isSalaryIncome(item) {
+  return /\b(?:gehalt|lohn|salary|arbeitsentgelt)\b/.test(text(`${item.name || ""} ${item.bankMatch || ""}`));
+}
+
+function salaryFallbackCandidates(incomes, transaction) {
+  const date = transactionDate(transaction);
+  const day = Number(date.slice(8, 10));
+  if (!date || day < 20) return [];
+  const transactionAmount = Math.abs(Number(transaction.amount));
+  if (!Number.isFinite(transactionAmount)) return [];
+  const plausible = incomes.filter((item) => {
+    if (!isSalaryIncome(item)) return false;
+    const period = incomeBudgetPeriod(transaction, item);
+    const plannedAmount = period ? recurringIncomeAmount(item, period.key) : Number(item.amount) || 0;
+    return plannedAmount > 0
+      && transactionAmount >= Math.max(500, plannedAmount * 0.5)
+      && transactionAmount <= plannedAmount * 2.5;
+  });
+  if (plausible.length === 1) return plausible;
+  const sameAccount = plausible.filter((item) => accountMatches(item, transaction));
+  return sameAccount.length === 1 ? sameAccount : [];
+}
+
 function isEligibleTransaction(transaction, planYear, usedTransactionIds) {
   const date = transactionDate(transaction);
   const externalId = String(transaction.external_id || "");
@@ -223,7 +246,8 @@ function incomeCandidates(data, transaction) {
   if (textCandidates.length === 1) return textCandidates;
   const accountCandidates = amountCandidates.filter((item) => accountMatches(item, transaction));
   if (accountCandidates.length === 1) return accountCandidates;
-  return amountCandidates.length === 1 ? amountCandidates : [];
+  if (amountCandidates.length === 1) return amountCandidates;
+  return salaryFallbackCandidates(incomes, transaction);
 }
 
 export function reconcileN26Income(source, transactions, matchedAt = new Date().toISOString()) {
