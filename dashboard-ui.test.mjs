@@ -123,6 +123,21 @@ test("Kosten nach Kategorie zeigen nach Entfernung der Plan-Spalte nur Fixkosten
   assert.match(app, /Keine geplanten Ausgaben in diesem Monat/);
 });
 
+test("Neueste Umsätze lassen sich durchsuchen, nach Richtung und freiem Zeitraum filtern", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
+  assert.match(app, /data-banking-transaction-search/);
+  assert.match(app, /data-banking-transaction-direction/);
+  assert.match(app, /Geldeingänge/);
+  assert.match(app, /Geldausgänge/);
+  assert.match(app, /data-banking-transaction-date-from/);
+  assert.match(app, /data-banking-transaction-date-to/);
+  assert.match(app, /reset-banking-transaction-filters/);
+  assert.match(app, /function filteredBankingTransactions/);
+  assert.match(app, /searchable\.includes\(query\)/);
+  assert.match(styles, /\.transaction-filter-bar/);
+});
+
 test("Als erhalten markiertes Gehalt im Folgemonat zählt auch ohne nachträglich gespeichertes Datum", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   assert.match(app, /expectedPeriod && !paymentDate && \(stored\.status !== "Erhalten" \|\| num\(stored\.actual\) === null\)/);

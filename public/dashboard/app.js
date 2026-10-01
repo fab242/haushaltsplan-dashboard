@@ -68,8 +68,11 @@
     bankingSelectedProvider: "",
     bankingProviderCountry: "",
     bankingTestResult: null,
-    bankingTransactionYear: "",
-    bankingTransactionMonth: "",
+    bankingTransactionSearch: "",
+    bankingTransactionDirection: "all",
+    bankingTransactionDateFrom: "",
+    bankingTransactionDateTo: "",
+    bankingTransactionFiltersInitialized: false,
     draggedTile: null,
     bulkSelections: {},
     masterSectionState: loadMasterSectionState(),
@@ -1661,6 +1664,11 @@
     return match ? { year: match[1], month: match[2] } : null;
   }
 
+  function bankingTransactionDateValue(transaction) {
+    const value = String(transaction.booking_date || transaction.value_date || "");
+    return /^20\d{2}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : "";
+  }
+
   function bankingPeriods(transactions) {
     const byYear = new Map();
     for (const transaction of transactions) {
@@ -1670,18 +1678,77 @@
       byYear.get(period.year).add(period.month);
     }
     const years = [...byYear.keys()].sort((left, right) => Number(right) - Number(left));
-    const currentYear = String(today.getFullYear());
-    if (!years.includes(ui.bankingTransactionYear)) {
-      ui.bankingTransactionYear = years.includes(currentYear) ? currentYear : years[0] || "";
-    }
-    const months = [...(byYear.get(ui.bankingTransactionYear) || [])].sort((left, right) => Number(right) - Number(left));
+    return { years, byYear };
+  }
+
+  function bankingSearchText(value) {
+    return String(value || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase("de-DE")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function initializeBankingTransactionFilters(transactions) {
+    if (ui.bankingTransactionFiltersInitialized) return;
+    ui.bankingTransactionFiltersInitialized = true;
+    const periods = bankingPeriods(transactions);
+    const year = periods.years.includes(String(today.getFullYear())) ? String(today.getFullYear()) : periods.years[0];
+    const availableMonths = [...new Set(transactions
+      .map((transaction) => bankingTransactionPeriod(transaction))
+      .filter((period) => period?.year === year)
+      .map((period) => period.month))]
+      .sort((left, right) => Number(right) - Number(left));
     const currentMonth = pad(today.getMonth() + 1);
-    if (!months.includes(ui.bankingTransactionMonth)) {
-      ui.bankingTransactionMonth = ui.bankingTransactionYear === currentYear && months.includes(currentMonth)
-        ? currentMonth
-        : months[0] || "";
-    }
-    return { years, months };
+    const month = year === String(today.getFullYear()) && availableMonths.includes(currentMonth)
+      ? currentMonth
+      : availableMonths[0];
+    if (!year || !month) return;
+    ui.bankingTransactionDateFrom = `${year}-${month}-01`;
+    ui.bankingTransactionDateTo = `${year}-${month}-${pad(new Date(Number(year), Number(month), 0).getDate())}`;
+  }
+
+  function filteredBankingTransactions(transactions) {
+    const query = bankingSearchText(ui.bankingTransactionSearch);
+    return transactions.filter((transaction) => {
+      const amount = Number(transaction.amount);
+      if (ui.bankingTransactionDirection === "income" && !(amount > 0)) return false;
+      if (ui.bankingTransactionDirection === "expense" && !(amount < 0)) return false;
+      const date = bankingTransactionDateValue(transaction);
+      if (ui.bankingTransactionDateFrom && (!date || date < ui.bankingTransactionDateFrom)) return false;
+      if (ui.bankingTransactionDateTo && (!date || date > ui.bankingTransactionDateTo)) return false;
+      if (!query) return true;
+      const searchable = bankingSearchText([
+        date,
+        transaction.account_name,
+        transaction.provider_name,
+        transaction.counterparty,
+        transaction.remittance,
+        transaction.amount,
+        money(transaction.amount),
+      ].join(" "));
+      return searchable.includes(query);
+    });
+  }
+
+  function bankingTransactionRows(transactions) {
+    return transactions.map((transaction) => `<tr>
+      <td data-label="Datum">${escapeHtml(transaction.booking_date || transaction.value_date || "–")}</td>
+      <td data-label="Konto"><strong>${escapeHtml(transaction.account_name || transaction.provider_name)}</strong><span class="table-subline">${escapeHtml(transaction.provider_name)}</span></td>
+      <td data-label="Gegenpartei">${escapeHtml(transaction.counterparty || "–")}</td>
+      <td data-label="Verwendungszweck">${escapeHtml(transaction.remittance || "–")}</td>
+      <td class="number-cell ${Number(transaction.amount) >= 0 ? "positive-value" : ""}" data-label="Betrag">${money(transaction.amount)}</td>
+    </tr>`).join("") || '<tr class="empty-row"><td colspan="5"><div class="empty-state compact"><strong>Keine Umsätze entsprechen den Filtern.</strong></div></td></tr>';
+  }
+
+  function refreshBankingTransactionResults() {
+    const transactions = ui.banking?.transactions || [];
+    const filtered = filteredBankingTransactions(transactions);
+    const rows = root.querySelector("[data-banking-transaction-rows]");
+    const summary = root.querySelector("[data-banking-transaction-summary]");
+    if (rows) rows.innerHTML = bankingTransactionRows(filtered);
+    if (summary) summary.textContent = `${filtered.length} von ${transactions.length} gespeicherten Buchungen entsprechen den Filtern.`;
   }
 
   function renderBanking() {
@@ -1690,11 +1757,8 @@
     const accounts = banking.accounts || [];
     const sessions = banking.sessions || [];
     const transactions = banking.transactions || [];
-    const periods = bankingPeriods(transactions);
-    const filteredTransactions = transactions.filter((transaction) => {
-      const period = bankingTransactionPeriod(transaction);
-      return period?.year === ui.bankingTransactionYear && period?.month === ui.bankingTransactionMonth;
-    });
+    initializeBankingTransactionFilters(transactions);
+    const filteredTransactions = filteredBankingTransactions(transactions);
     const configured = banking.configured;
     const providerCountry = ui.bankingProviderCountry || banking.country || "DE";
     const providerCountryOptions = [
@@ -1714,13 +1778,7 @@
       <span>${escapeHtml(account.iban_masked || account.cash_account_type || "Kontoinformation")}</span>
       <small>Stand: ${bankingDate(account.last_sync_at)}</small>
     </article>`).join("") || '<div class="empty-state compact"><strong>Noch keine Konten geladen.</strong></div>';
-    const transactionRows = filteredTransactions.map((transaction) => `<tr>
-      <td data-label="Datum">${escapeHtml(transaction.booking_date || transaction.value_date || "–")}</td>
-      <td data-label="Konto"><strong>${escapeHtml(transaction.account_name || transaction.provider_name)}</strong><span class="table-subline">${escapeHtml(transaction.provider_name)}</span></td>
-      <td data-label="Gegenpartei">${escapeHtml(transaction.counterparty || "–")}</td>
-      <td data-label="Verwendungszweck">${escapeHtml(transaction.remittance || "–")}</td>
-      <td class="number-cell ${Number(transaction.amount) >= 0 ? "positive-value" : ""}" data-label="Betrag">${money(transaction.amount)}</td>
-    </tr>`).join("") || '<tr class="empty-row"><td colspan="5"><div class="empty-state compact"><strong>Noch keine Umsätze vorhanden.</strong></div></td></tr>';
+    const transactionRows = bankingTransactionRows(filteredTransactions);
     return `${pageHeader(
       "Kostenloses Open Banking",
       "Bankkonten",
@@ -1739,10 +1797,15 @@
       </div></article>
     </section>
     <section><div class="panel-header standalone-heading"><div><h2 class="panel-title">Konten</h2><p class="panel-copy">Aktuelle Salden der verbundenen Konten.</p></div></div><div class="bank-account-grid">${accountCards}</div></section>
-    <section class="panel"><div class="panel-header transaction-panel-header"><div><h2 class="panel-title">Neueste Umsätze</h2><p class="panel-copy">${filteredTransactions.length} von ${transactions.length} gespeicherten Buchungen im ausgewählten Zeitraum.</p></div><div class="transaction-period-filter">
-      <label><span>Jahr</span><select class="field-select" data-banking-transaction-year${periods.years.length ? "" : " disabled"}>${periods.years.map((year) => `<option value="${year}"${year === ui.bankingTransactionYear ? " selected" : ""}>${year}</option>`).join("") || '<option value="">–</option>'}</select></label>
-      <label><span>Monat</span><select class="field-select" data-banking-transaction-month${periods.months.length ? "" : " disabled"}>${periods.months.map((month) => `<option value="${month}"${month === ui.bankingTransactionMonth ? " selected" : ""}>${MONTHS[Number(month) - 1]}</option>`).join("") || '<option value="">–</option>'}</select></label>
-    </div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Konto</th><th>Gegenpartei</th><th>Verwendungszweck</th><th>Betrag</th></tr></thead><tbody>${transactionRows}</tbody></table></div></section>
+    <section class="panel"><div class="panel-header transaction-panel-header"><div><h2 class="panel-title">Neueste Umsätze</h2><p class="panel-copy" data-banking-transaction-summary>${filteredTransactions.length} von ${transactions.length} gespeicherten Buchungen entsprechen den Filtern.</p></div></div>
+      <div class="transaction-filter-bar">
+        <label class="transaction-search-field"><span>Suche</span><input class="field-input" type="search" value="${escapeHtml(ui.bankingTransactionSearch)}" placeholder="Gegenpartei, Verwendungszweck, Konto oder Betrag" data-banking-transaction-search /></label>
+        <label><span>Art</span><select class="field-select" data-banking-transaction-direction><option value="all"${ui.bankingTransactionDirection === "all" ? " selected" : ""}>Alle Umsätze</option><option value="income"${ui.bankingTransactionDirection === "income" ? " selected" : ""}>Geldeingänge</option><option value="expense"${ui.bankingTransactionDirection === "expense" ? " selected" : ""}>Geldausgänge</option></select></label>
+        <label><span>Von</span><input class="field-input" type="date" value="${escapeHtml(ui.bankingTransactionDateFrom)}" data-banking-transaction-date-from /></label>
+        <label><span>Bis</span><input class="field-input" type="date" value="${escapeHtml(ui.bankingTransactionDateTo)}" data-banking-transaction-date-to /></label>
+        <button class="button button-soft transaction-filter-reset" data-action="reset-banking-transaction-filters">Zurücksetzen</button>
+      </div>
+      <div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Konto</th><th>Gegenpartei</th><th>Verwendungszweck</th><th>Betrag</th></tr></thead><tbody data-banking-transaction-rows>${transactionRows}</tbody></table></div></section>
     </div>`;
   }
 
@@ -2287,7 +2350,13 @@
       return;
     }
     const action = button.dataset.action;
-    if (action === "open-admin-section") {
+    if (action === "reset-banking-transaction-filters") {
+      ui.bankingTransactionSearch = "";
+      ui.bankingTransactionDirection = "all";
+      ui.bankingTransactionDateFrom = "";
+      ui.bankingTransactionDateTo = "";
+      renderShell();
+    } else if (action === "open-admin-section") {
       ui.view = button.dataset.section;
       clearSelections();
       renderShell();
@@ -2727,15 +2796,19 @@
       ui.bankingSelectedProvider = target.value;
       return;
     }
-    if (target.matches("[data-banking-transaction-year]")) {
-      ui.bankingTransactionYear = target.value;
-      ui.bankingTransactionMonth = "";
-      renderShell();
+    if (target.matches("[data-banking-transaction-direction]")) {
+      ui.bankingTransactionDirection = target.value;
+      refreshBankingTransactionResults();
       return;
     }
-    if (target.matches("[data-banking-transaction-month]")) {
-      ui.bankingTransactionMonth = target.value;
-      renderShell();
+    if (target.matches("[data-banking-transaction-date-from]")) {
+      ui.bankingTransactionDateFrom = target.value;
+      refreshBankingTransactionResults();
+      return;
+    }
+    if (target.matches("[data-banking-transaction-date-to]")) {
+      ui.bankingTransactionDateTo = target.value;
+      refreshBankingTransactionResults();
       return;
     }
     if (target.matches("[data-receipt-input]")) {
@@ -2832,6 +2905,11 @@
 
   root.addEventListener("input", (event) => {
     const target = event.target;
+    if (target.matches("[data-banking-transaction-search]")) {
+      ui.bankingTransactionSearch = target.value;
+      refreshBankingTransactionResults();
+      return;
+    }
     if (target.matches("[data-receipt-field]")) {
       if (ui.receiptDraft) ui.receiptDraft[target.dataset.receiptField] = target.value;
       return;

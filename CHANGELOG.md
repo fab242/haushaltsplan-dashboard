@@ -5,6 +5,14 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.19] - 2026-10-01
+
+### Hinzugefügt
+
+- „Neueste Umsätze“ bietet eine kombinierbare Freitextsuche über Gegenpartei, Verwendungszweck, Konto, Datum und Betrag.
+- Umsätze lassen sich nach Geldeingängen, Geldausgängen oder allen Buchungen filtern.
+- Der Zeitraum kann frei über Von- und Bis-Datum gewählt und mit einem Klick zurückgesetzt werden.
+
 ## [1.4.18] - 2026-10-01
 
 ### Behoben
