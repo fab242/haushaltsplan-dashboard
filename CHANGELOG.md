@@ -5,6 +5,14 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.20] - 2026-10-01
+
+### Hinzugefügt
+
+- Die aktuell gefilterten Bankumsätze können direkt als echte Excel-Datei (`.xlsx`) heruntergeladen werden.
+- Der Export übernimmt ausschließlich sichtbare Filterergebnisse und enthält Datum, Buchungsart, Konto, Bank, Gegenpartei, Verwendungszweck und Betrag.
+- Datums- und Betragswerte werden in Excel typisiert, formatiert und bleiben sortier- sowie berechenbar.
+
 ## [1.4.19] - 2026-10-01
 
 ### Hinzugefügt

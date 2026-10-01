@@ -138,6 +138,16 @@ test("Neueste Umsätze lassen sich durchsuchen, nach Richtung und freiem Zeitrau
   assert.match(styles, /\.transaction-filter-bar/);
 });
 
+test("Neueste Umsätze exportieren ausschließlich die aktuellen Filterergebnisse als Excel", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const html = readFileSync(new URL("./public/dashboard/index.html", import.meta.url), "utf8");
+  assert.match(html, /xlsx-export\.js/);
+  assert.match(app, /download-banking-transactions-excel/);
+  assert.match(app, /const transactions = filteredBankingTransactions/);
+  assert.match(app, /application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet/);
+  assert.match(app, /\.xlsx`/);
+});
+
 test("Als erhalten markiertes Gehalt im Folgemonat zählt auch ohne nachträglich gespeichertes Datum", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
   assert.match(app, /expectedPeriod && !paymentDate && \(stored\.status !== "Erhalten" \|\| num\(stored\.actual\) === null\)/);

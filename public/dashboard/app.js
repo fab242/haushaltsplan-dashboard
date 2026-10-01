@@ -1747,8 +1747,35 @@
     const filtered = filteredBankingTransactions(transactions);
     const rows = root.querySelector("[data-banking-transaction-rows]");
     const summary = root.querySelector("[data-banking-transaction-summary]");
+    const download = root.querySelector('[data-action="download-banking-transactions-excel"]');
     if (rows) rows.innerHTML = bankingTransactionRows(filtered);
     if (summary) summary.textContent = `${filtered.length} von ${transactions.length} gespeicherten Buchungen entsprechen den Filtern.`;
+    if (download) download.disabled = filtered.length === 0;
+  }
+
+  function downloadFilteredBankingTransactionsExcel() {
+    const transactions = filteredBankingTransactions(ui.banking?.transactions || []);
+    if (!transactions.length) {
+      showToast("Für die aktuellen Filter sind keine Umsätze vorhanden.");
+      return;
+    }
+    const exporter = globalThis.HaushaltsplanXlsx;
+    if (!exporter?.buildTransactionWorkbook) {
+      showToast("Der Excel-Export konnte nicht geladen werden.");
+      return;
+    }
+    const bytes = exporter.buildTransactionWorkbook(transactions);
+    const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const link = document.createElement("a");
+    const from = ui.bankingTransactionDateFrom || bankingTransactionDateValue(transactions.at(-1)) || "alle";
+    const to = ui.bankingTransactionDateTo || bankingTransactionDateValue(transactions[0]) || "alle";
+    link.href = URL.createObjectURL(blob);
+    link.download = `umsaetze-${from}-bis-${to}.xlsx`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(link.href);
+    showToast(`${transactions.length} gefilterte Umsätze wurden als Excel-Datei exportiert.`);
   }
 
   function renderBanking() {
@@ -1797,7 +1824,7 @@
       </div></article>
     </section>
     <section><div class="panel-header standalone-heading"><div><h2 class="panel-title">Konten</h2><p class="panel-copy">Aktuelle Salden der verbundenen Konten.</p></div></div><div class="bank-account-grid">${accountCards}</div></section>
-    <section class="panel"><div class="panel-header transaction-panel-header"><div><h2 class="panel-title">Neueste Umsätze</h2><p class="panel-copy" data-banking-transaction-summary>${filteredTransactions.length} von ${transactions.length} gespeicherten Buchungen entsprechen den Filtern.</p></div></div>
+    <section class="panel"><div class="panel-header transaction-panel-header"><div><h2 class="panel-title">Neueste Umsätze</h2><p class="panel-copy" data-banking-transaction-summary>${filteredTransactions.length} von ${transactions.length} gespeicherten Buchungen entsprechen den Filtern.</p></div><button class="button button-primary" data-action="download-banking-transactions-excel"${filteredTransactions.length ? "" : " disabled"}>Excel herunterladen</button></div>
       <div class="transaction-filter-bar">
         <label class="transaction-search-field"><span>Suche</span><input class="field-input" type="search" value="${escapeHtml(ui.bankingTransactionSearch)}" placeholder="Gegenpartei, Verwendungszweck, Konto oder Betrag" data-banking-transaction-search /></label>
         <label><span>Art</span><select class="field-select" data-banking-transaction-direction><option value="all"${ui.bankingTransactionDirection === "all" ? " selected" : ""}>Alle Umsätze</option><option value="income"${ui.bankingTransactionDirection === "income" ? " selected" : ""}>Geldeingänge</option><option value="expense"${ui.bankingTransactionDirection === "expense" ? " selected" : ""}>Geldausgänge</option></select></label>
@@ -2350,7 +2377,9 @@
       return;
     }
     const action = button.dataset.action;
-    if (action === "reset-banking-transaction-filters") {
+    if (action === "download-banking-transactions-excel") {
+      downloadFilteredBankingTransactionsExcel();
+    } else if (action === "reset-banking-transaction-filters") {
       ui.bankingTransactionSearch = "";
       ui.bankingTransactionDirection = "all";
       ui.bankingTransactionDateFrom = "";
