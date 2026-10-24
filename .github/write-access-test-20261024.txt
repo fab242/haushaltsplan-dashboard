@@ -1,0 +1,5 @@
+ChatGPT GitHub write-access verification
+Date: 2026-10-24
+Repository: fab242/haushaltsplan-dashboard
+Branch: test/chatgpt-write-access-20261024
+No production configuration or data changed.
