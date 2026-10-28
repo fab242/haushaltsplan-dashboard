@@ -1,0 +1,58 @@
+name: PR76 regenerate and verify lockfile
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/pr76-regenerate-lockfile.yml"
+permissions:
+  contents: write
+jobs:
+  regenerate:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/imapflow-2.5.9-current-main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: true
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Regenerate lockfile with npm 11
+        run: |
+          node --version
+          npm --version
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Assert constrained versions and file scope
+        run: |
+          node --input-type=module -e "
+            import fs from 'node:fs';
+            import assert from 'node:assert/strict';
+            const p = JSON.parse(fs.readFileSync('package.json'));
+            const l = JSON.parse(fs.readFileSync('package-lock.json'));
+            for (const [name, version] of Object.entries({imapflow:'2.5.9',mailparser:'3.10.0',pg:'8.23.1'})) {
+              assert.equal(p.dependencies[name], version);
+              assert.equal(l.packages[''].dependencies[name], version);
+              assert.equal(l.packages['node_modules/' + name].version, version);
+            }
+          "
+          test -z "$(git diff --name-only -- package.json)"
+          test "$(git diff --name-only | tr '\n' ' ')" = "package-lock.json "
+      - name: Clean install
+        run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Docker build
+        run: docker build --tag haushaltsplan-dashboard:pr76 .
+      - name: Commit verified lockfile and remove temporary workflow
+        env:
+          TARGET_BRANCH: fix/imapflow-2.5.9-current-main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git rm .github/workflows/pr76-regenerate-lockfile.yml
+          git commit -m "fix(deps): regenerate IMAPFlow lockfile with npm 11"
+          git push origin "HEAD:refs/heads/$TARGET_BRANCH"
