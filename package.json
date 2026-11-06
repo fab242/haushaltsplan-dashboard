@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "imapflow": "2.5.9",
-    "mailparser": "3.10.0",
+    "mailparser": "3.14.1",
     "pg": "8.23.1"
   }
 }
