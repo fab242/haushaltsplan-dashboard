@@ -1,0 +1,271 @@
+# Stage 1 of a signed release. Manual only, on a lightweight v<MAJOR.MINOR.PATCH> tag.
+# logic:  read-only; tag/version/lock checks and the Node test suite.
+# push:   builds (RUN steps isolated in BuildKit) and pushes ONLY
+#         ghcr.io/fab242/haushaltsplan-dashboard:<version> (never latest) with revision/version
+#         labels into the PRIVATE package. This is the ONLY job with packages: write and it runs
+#         NO third-party code on the runner (no npm, no apt, no test clients).
+# e2e:    packages: read only; pulls exactly that digest and starts it against a throwaway
+#         PostgreSQL with synthetic credentials (no real data, no secrets), checks /api/health.
+# report: packages: read only; re-checks that the version tag still resolves to the tested
+#         digest and reports it. Only a fully green run yields a digest worth approving.
+# No OIDC, no signature, no GitHub Release. The owner then signs an external Ed25519 approval
+# over this digest; release.yml checks it and signs the manifest.
+name: Release candidate (build, push :version, test; no signature)
+
+on:
+  workflow_dispatch:
+    inputs:
+      push_ack:
+        description: "After separate consent type AUTHORIZE_DASHBOARD_CANDIDATE_<40-hex tag commit SHA>"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: dashboard-release-candidate
+  cancel-in-progress: false
+
+jobs:
+  logic:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'fab242/haushaltsplan-dashboard' &&
+      github.ref_type == 'tag' &&
+      inputs.push_ack == format('AUTHORIZE_DASHBOARD_CANDIDATE_{0}', github.sha)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout without saved credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Exact tag, version, commit and SHA-bound consent
+        shell: bash
+        env:
+          PUSH_ACK: ${{ inputs.push_ack }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          [[ "$(git rev-parse --verify 'HEAD^{commit}')" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$PUSH_ACK" == "AUTHORIZE_DASHBOARD_CANDIDATE_$GITHUB_SHA" ]] || exit 1
+          python3 -m release_tools.cli check-tag --tag "$GITHUB_REF_NAME"
+      - name: GitHub tag must be lightweight on this commit (API view, read-only)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 20 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            --output tag-ref.json \
+            "https://api.github.com/repos/fab242/haushaltsplan-dashboard/git/ref/tags/$GITHUB_REF_NAME"
+          python3 -m release_tools.cli check-tag-ref --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --tag-ref-json tag-ref.json
+      - name: Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm test
+
+  push:
+    needs: logic
+    if: >-
+      needs.logic.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'fab242/haushaltsplan-dashboard' &&
+      github.ref_type == 'tag' &&
+      inputs.push_ack == format('AUTHORIZE_DASHBOARD_CANDIDATE_{0}', github.sha)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.evidence.outputs.digest }}
+    steps:
+      - name: Checkout without saved credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Exact tag, version, commit and SHA-bound consent
+        shell: bash
+        env:
+          PUSH_ACK: ${{ inputs.push_ack }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          [[ "$(git rev-parse --verify 'HEAD^{commit}')" == "$GITHUB_SHA" ]] || exit 1
+          [[ "$PUSH_ACK" == "AUTHORIZE_DASHBOARD_CANDIDATE_$GITHUB_SHA" ]] || exit 1
+          python3 -m release_tools.cli check-tag --tag "$GITHUB_REF_NAME"
+      - name: GitHub tag must be lightweight on this commit (API view, read-only)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 20 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            --output tag-ref.json \
+            "https://api.github.com/repos/fab242/haushaltsplan-dashboard/git/ref/tags/$GITHUB_REF_NAME"
+          python3 -m release_tools.cli check-tag-ref --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --tag-ref-json tag-ref.json
+      - name: Build the image with revision and version labels (single platform, no attestations)
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          docker buildx build --progress=plain \
+            --platform linux/amd64 --provenance=false --sbom=false --load \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -t haushaltsplan-dashboard:candidate .
+      - name: Push ONLY :<version> with the short-lived job token
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag haushaltsplan-dashboard:candidate "ghcr.io/fab242/haushaltsplan-dashboard:$VERSION"
+          docker push "ghcr.io/fab242/haushaltsplan-dashboard:$VERSION"
+          docker logout ghcr.io
+      - name: Verify the pushed image (read-only registry access) and hand over its digest
+        id: evidence
+        shell: bash
+        env:
+          GHCR_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          DIGEST="$(python3 -m release_tools.cli image-evidence --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA")"
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    needs: push
+    if: >-
+      needs.push.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'fab242/haushaltsplan-dashboard' &&
+      github.ref_type == 'tag' &&
+      inputs.push_ack == format('AUTHORIZE_DASHBOARD_CANDIDATE_{0}', github.sha)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout without saved credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Pull exactly the pushed digest (private package, read-only job token)
+        shell: bash
+        env:
+          CANDIDATE_DIGEST: ${{ needs.push.outputs.digest }}
+          GHCR_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          printf '%s' "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "ghcr.io/fab242/haushaltsplan-dashboard@$CANDIDATE_DIGEST"
+          docker logout ghcr.io
+          docker tag "ghcr.io/fab242/haushaltsplan-dashboard@$CANDIDATE_DIGEST" haushaltsplan-dashboard:candidate
+      - name: Start against a throwaway PostgreSQL 16 (synthetic credentials, no real data)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create e2e
+          docker run -d --name pg --network e2e \
+            -e POSTGRES_USER=haushaltsplan -e POSTGRES_DB=haushaltsplan -e POSTGRES_PASSWORD=e2e-only \
+            postgres:16
+          for _ in $(seq 1 30); do
+            docker exec pg pg_isready -U haushaltsplan -d haushaltsplan >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker exec pg pg_isready -U haushaltsplan -d haushaltsplan
+          docker run -d --name app --network e2e -p 7777:7777 \
+            -e PGHOST=pg -e PGPORT=5432 -e PGDATABASE=haushaltsplan -e PGUSER=haushaltsplan \
+            -e PGPASSWORD=e2e-only -e PGSSLMODE=disable -e CONFIG_FILE=/tmp/no-config.json \
+            haushaltsplan-dashboard:candidate
+      - name: Health endpoint reports this version, PostgreSQL storage and a schema version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          for _ in $(seq 1 45); do
+            curl --fail --silent --max-time 5 http://127.0.0.1:7777/api/health > health.json && break
+            sleep 2
+          done
+          python3 - "$VERSION" <<'PY'
+          import json, sys
+          doc = json.load(open("health.json"))
+          ok = (doc.get("status") == "ok" and doc.get("version") == sys.argv[1]
+                and doc.get("storage") == "postgresql"
+                and isinstance(doc.get("schemaVersion"), int) and doc["schemaVersion"] > 0)
+          print("health:", {k: doc.get(k) for k in ("status", "version", "storage", "schemaVersion")})
+          sys.exit(0 if ok else 1)
+          PY
+          for _ in $(seq 1 30); do
+            [[ "$(docker inspect -f '{{.State.Health.Status}}' app)" == "healthy" ]] && exit 0
+            sleep 3
+          done
+          exit 1
+      - name: Container log (tail only)
+        if: always()
+        shell: bash
+        run: |
+          docker logs --tail 40 app 2>&1 || true
+          docker rm -f app pg || true
+
+  report:
+    needs: [push, e2e]
+    if: >-
+      needs.push.result == 'success' &&
+      needs.e2e.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'fab242/haushaltsplan-dashboard' &&
+      github.ref_type == 'tag' &&
+      inputs.push_ack == format('AUTHORIZE_DASHBOARD_CANDIDATE_{0}', github.sha)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout without saved credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Version tag must still resolve to the tested digest; report it
+        shell: bash
+        env:
+          CANDIDATE_DIGEST: ${{ needs.push.outputs.digest }}
+          GHCR_READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          [[ "$CANDIDATE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          python3 -m release_tools.cli image-evidence --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" \
+            --expect-digest "$CANDIDATE_DIGEST"
+          {
+            echo "### Release candidate (tested, NOT signed)"
+            echo
+            echo "- Tag: $GITHUB_REF_NAME"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Image: ghcr.io/fab242/haushaltsplan-dashboard@$CANDIDATE_DIGEST"
+            echo "- Platform: linux/amd64, labels revision/version/source verified, health check green"
+            echo
+            echo "Next: external Ed25519 approval over exactly this digest, then release.yml."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "candidate digest: $CANDIDATE_DIGEST"

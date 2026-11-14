@@ -10,9 +10,11 @@ Ein editierbares Haushalts-Dashboard auf Basis der bereitgestellten Excel-Datei.
 
 Das Projekt verwendet Semantic Versioning. `main` enthält den stabilen Stand;
 neue Funktionen und Fehlerkorrekturen werden über eigene Branches und Pull
-Requests eingebracht. Ein Tag wie `v1.0.1` startet automatisch die Tests, baut
-ein Docker-Image unter `ghcr.io/fab242/haushaltsplan-dashboard` und erstellt ein
-GitHub Release mit einem installierbaren Unraid-ZIP.
+Requests eingebracht. Releases sind signiert und laufen ausschließlich manuell in
+zwei Stufen (Kandidat, dann externe Freigabe und Sigstore-Signatur); ein Tag allein
+veröffentlicht nichts. Das Image liegt privat unter
+`ghcr.io/fab242/haushaltsplan-dashboard` und wird nur über seinen Digest gebunden.
+Ablauf: [docs/RELEASE.md](docs/RELEASE.md).
 
 Lokale Entwicklung:
 
