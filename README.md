@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/fab242/haushaltsplan-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/fab242/haushaltsplan-dashboard/actions/workflows/ci.yml)
 
-Aktuelle stabile Version: **1.0.0**
+Aktuelle stabile Version: **1.4.21**
 
 Ein editierbares Haushalts-Dashboard auf Basis der bereitgestellten Excel-Datei. Die Oberfläche enthält eine Jahresübersicht, zwölf Monatsansichten, Plan-/Ist-Werte, Stammdaten, Notizen, Mehrfachbearbeitung, modular sortierbare Monatskacheln, eine PostgreSQL-Datenbank, JSON-Backups und eine lokale Quittungserkennung. Einmalige Ein- und Ausgaben werden direkt im jeweiligen Monat gepflegt.
 

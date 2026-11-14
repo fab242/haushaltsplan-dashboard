@@ -5,6 +5,14 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.21] - 2026-11-14
+
+### Geändert
+
+- Erster signierter Release: Releases entstehen nur noch manuell in zwei Stufen (Kandidat mit Tests gegen eine leere Wegwerf-Datenbank, danach externe Freigabe und Sigstore-Signatur). Ein Tag oder Branch veröffentlicht nichts mehr, es gibt kein `latest` mehr. Ablauf in `docs/RELEASE.md`.
+- Das Docker-Image wird als privates GHCR-Paket per Digest bereitgestellt.
+- Abhängigkeiten aktualisiert: `imapflow` 2.11.0 (Hauptversion, Gmail-Rechnungsimport) und `mailparser` 3.14.3.
+
 ## [1.4.20] - 2026-10-01
 
 ### Hinzugefügt
