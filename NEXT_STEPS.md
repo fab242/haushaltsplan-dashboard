@@ -6,8 +6,9 @@
 - [x] Dependabot-Bumps `mailparser` (#83) und `imapflow` 2.x (#82) gemergt.
 - [ ] Gmail-Rechnungsimport nach dem ersten neuen Image prüfen (Verbindungstest und ein Abruf).
 - [ ] Zielart der Bereitstellung festlegen: GHCR-Image mit festem Digest statt lokalem Build.
-- [ ] Signierten Release-Ablauf mergen (Draft-PR, MCP U7j-1); danach Tag-Ruleset (T1) und `main`-Schutz einrichten, Dependabot-PR #77 schließen.
-- [ ] Versionsentscheidung für den ersten signierten Release (1.4.21 oder 1.5.0) und `CHANGELOG.md`.
+- [x] Signierten Release-Ablauf gemergt (PR #86), Tag-Ruleset (T1) und `main`-Schutz eingerichtet, Dependabot-PR #77 geschlossen.
+- [x] Versionsentscheidung: erster signierter Release 1.4.21 (`CHANGELOG.md`).
+- [ ] Tag `v1.4.21` per Deploy-Key, Kandidatenlauf, externe Freigabe, Signatur, GitHub-Release.
 - [ ] Pull-Zugang auf Unraid (PAT `read:packages`) und einmaliger Umbau `docker-compose.yml` auf `image@sha256:…`.
 - [x] Datensicherung und Wiederherstellungsprobe (2026-11-14).
 - [ ] Reale fachliche Ziele und Rahmenbedingungen in `PROJECT.md` ergänzen.
