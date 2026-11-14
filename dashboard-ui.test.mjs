@@ -13,6 +13,7 @@ test("Fixkostenstatus zeigt das Zahlungsdatum im Statusfeld", () => {
 
 test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
   const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
   assert.match(app, /budgetSummaryCard/);
   assert.match(app, /eyebrow: "BUDGETPLAN"/);
@@ -33,30 +34,32 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.doesNotMatch(app, /Abweichung zum N26-Bankstand/);
   assert.doesNotMatch(app, /function cumulativeActualBalanceThrough/);
   assert.match(app, /Geplanter Monatsendstand/);
-  assert.match(app, /alreadyCategorizedN26Expense/);
-  assert.match(app, /openN26Transactions/);
-  assert.match(app, /hasOpenN26Transactions/);
-  assert.match(app, /includeKnownCategories = true/);
-  assert.match(app, /includeKnownCategories: false/);
+  assert.doesNotMatch(app, /alreadyCategorizedN26Expense/);
+  assert.doesNotMatch(app, /openN26Transactions|hasOpenN26Transactions/);
   assert.doesNotMatch(app, /forecastN26Adjustment/);
   assert.match(app, /remainingLoanExpenses/);
   assert.match(app, /Noch offene Kreditraten/);
+  assert.match(app, /SEPA-Mandatsreferenz/);
+  assert.match(app, /mandateReference/);
   assert.match(app, /remainingFixedExpenses/);
-  assert.match(app, /N26-Abgleich offen/);
-  assert.match(app, /Buchungen anzeigen/);
-  assert.match(app, /actionTone: "alert"/);
-  assert.match(app, /actionTone: "success"/);
-  assert.match(app, /Noch nicht zugeordnete N26-Buchungen/);
-  assert.match(app, /assign-unassigned-n26/);
-  assert.match(app, /N26-Buchung wurde dauerhaft als bezahlte Ausgabe übernommen/);
-  assert.match(app, /isInternalN26Transfer/);
-  assert.match(app, /n26CategoryRules/);
-  assert.match(app, /assign-all-unassigned-n26/);
-  assert.match(app, /adoptKnownN26Transactions/);
-  assert.match(app, /excludeFromPlan: true/);
-  assert.match(app, /Boolean\(item\.excludeFromPlan\)/);
-  assert.match(app, /n26MerchantKey/);
-  assert.match(app, /von\\s\+\.\+\\s\+nach/);
+  assert.match(app, /remainingMonthShare/);
+  assert.match(app, /historicalRemainder/);
+  assert.match(app, /const income = current\.incomeActual \+ openCurrentIncome/);
+  assert.match(app, /const expectedBankIncome = openCurrentIncome/);
+  assert.match(app, /forecast\.expectedBankIncome/);
+  assert.doesNotMatch(app, /Bevorstehender Gehaltseingang/);
+  assert.doesNotMatch(app, /expectedMonthEndSalary/);
+  assert.match(app, /zeitanteiliger Rest/);
+  assert.match(app, /N26-KI-Zuordnung/);
+  assert.match(app, /Neue N26-Buchungen werden im Hintergrund/);
+  assert.doesNotMatch(app, /Buchungen anzeigen|Buchung anpassen/);
+  assert.doesNotMatch(app, /Noch nicht zugeordnete N26-Buchungen/);
+  assert.doesNotMatch(app, /assign-unassigned-n26|assign-all-unassigned-n26/);
+  assert.match(app, /function learnN26CategoryRule/);
+  assert.match(app, /data\.settings\.n26CategoryRules\[key\] = entry\.category/);
+  assert.match(server, /runBackgroundAutomation\("banking-sync"\)/);
+  assert.match(server, /autoClassifyN26Expenses/);
+  assert.match(app, /const otherPlan = 0/);
   assert.match(app, /Prognose N26-Monatsende/);
   assert.match(app, /Voraussichtlicher N26-Stand/);
   assert.match(app, /Bank-Startsaldo/);
@@ -65,7 +68,7 @@ test("Monatsansicht erklärt Budgetplan, Bankstand und Prognose getrennt", () =>
   assert.match(styles, /\.budget-summary-grid/);
   assert.match(styles, /\.budget-summary-grid[\s\S]*gap: 28px/);
   assert.match(styles, /\.month-grid-layout[\s\S]*gap: 28px/);
-  assert.match(styles, /\.unassigned-n26-panel[\s\S]*margin-bottom: 32px/);
+  assert.doesNotMatch(styles, /unassigned-n26-panel/);
   assert.match(styles, /\.summary-action\.button-cash/);
   assert.match(styles, /\.budget-summary-card/);
 });
@@ -88,19 +91,61 @@ test("Bargeldeinnahmen sind grün markiert und aus den Summen ausgeschlossen", (
   assert.match(styles, /\.data-table tr\.is-cash-income td/);
 });
 
-test("Einmalige Einnahmen werden nur nach ausdrücklicher Auswahl eingeplant", () => {
+test("Einnahmen und weitere Ausgaben zeigen Betragsspalten ohne Eingangsspalte", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
-  assert.match(app, /item\.includeInPlan === true/);
-  assert.match(app, /data-field="includeInPlan" data-type="boolean"/);
-  assert.match(app, />Zum Plan addieren</);
-  assert.match(app, /type === "Umbuchung"/);
+  assert.doesNotMatch(app, /data-field="includeInPlan"/);
+  assert.doesNotMatch(app, />Zum Plan addieren</);
+  assert.match(app, /<th>Konto<\/th><th>Betrag<\/th><th>Zahlung<\/th>/);
+  assert.match(app, /<th>Kategorie<\/th><th>Betrag<\/th><th>Status<\/th>/);
+  assert.doesNotMatch(app, /<th>Eingang<\/th>/);
+  assert.match(app, /readonly-booking-text/);
+  assert.doesNotMatch(app, /data-label="Beschreibung">\$\{manual \? `<input/);
+  assert.match(app, /const accountName = configuredBankAccountName\(item\)/);
+  assert.match(app, /function configuredBankAccountName/);
+  assert.match(app, /if \(!String\(item\.bankingTransactionId \|\| ""\)\.trim\(\)\) return String/);
+  assert.match(app, /return String\(item\.account \|\| "–"\)/);
+  assert.match(app, /mainAccount && \(item\.kind === "income" \|\| \/\^n26\$\/i\.test/);
+  assert.match(app, /\/hauptkonto\/i\.test\(String\(entry\.custom_name/);
+  assert.match(app, /account\?\.custom_name \|\| account\?\.display_name \|\| transaction\?\.account_name/);
+  assert.match(app, /const amountEditable = manual && !isBankManagedEntry\(item\)/);
+  assert.match(app, /data-label="Betrag">\$\{amountEditable \? actualInput/);
+  assert.doesNotMatch(app, /data-label="Konto">\$\{manual \? `<input/);
+  assert.doesNotMatch(app, /data-label="Datum">\$\{manual \? `<input/);
+  assert.match(app, /currency-input-symbol/);
+  assert.match(app, /const oneOffIncomePlan = 0/);
+  assert.match(app, /const otherPlan = 0/);
 });
 
-test("Kosten nach Kategorie folgen ausschließlich dem gewählten Monatsplan", () => {
+test("Kosten nach Kategorie zeigen nach Entfernung der Plan-Spalte nur Fixkosten", () => {
   const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
-  assert.match(app, /Geplante Fixkosten und weitere Ausgaben dieses Monats/);
-  assert.match(app, /categoryBars\(\[\.\.\.model\.fixed, \.\.\.model\.other\.filter\(\(item\) => !item\.excludeFromPlan\)\]\)/);
+  assert.match(app, /Geplante Fixkosten dieses Monats/);
+  assert.match(app, /categoryBars\(model\.fixed\)/);
   assert.match(app, /Keine geplanten Ausgaben in diesem Monat/);
+});
+
+test("Neueste Umsätze lassen sich durchsuchen, nach Richtung und freiem Zeitraum filtern", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
+  assert.match(app, /data-banking-transaction-search/);
+  assert.match(app, /data-banking-transaction-direction/);
+  assert.match(app, /Geldeingänge/);
+  assert.match(app, /Geldausgänge/);
+  assert.match(app, /data-banking-transaction-date-from/);
+  assert.match(app, /data-banking-transaction-date-to/);
+  assert.match(app, /reset-banking-transaction-filters/);
+  assert.match(app, /function filteredBankingTransactions/);
+  assert.match(app, /searchable\.includes\(query\)/);
+  assert.match(styles, /\.transaction-filter-bar/);
+});
+
+test("Neueste Umsätze exportieren ausschließlich die aktuellen Filterergebnisse als Excel", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const html = readFileSync(new URL("./public/dashboard/index.html", import.meta.url), "utf8");
+  assert.match(html, /xlsx-export\.js/);
+  assert.match(app, /download-banking-transactions-excel/);
+  assert.match(app, /const transactions = filteredBankingTransactions/);
+  assert.match(app, /application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet/);
+  assert.match(app, /\.xlsx`/);
 });
 
 test("Als erhalten markiertes Gehalt im Folgemonat zählt auch ohne nachträglich gespeichertes Datum", () => {
@@ -156,4 +201,82 @@ test("Neurendern erhält vertikale und horizontale Listenpositionen", () => {
   assert.match(app, /scroller\.scrollTop = stored\.top/);
   assert.match(styles, /\.data-table th[\s\S]*background:\s*#e8edf2/);
   assert.match(styles, /background-clip:\s*padding-box/);
+});
+
+test("KI-Analyse berücksichtigt bestätigte Fixkosten und zeigt nur unklare Ausgaben", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  assert.match(app, /fixedCosts: model\.fixed\.map/);
+  assert.match(app, /unclearExpenses: model\.other\.filter/);
+  assert.match(server, /Behandle Fixkosten mit paid=true ebenfalls als bestätigt eingezogen und erledigt/);
+  assert.match(server, /kind=fixed_cost und fixedCostId aus fixedCosts/);
+  assert.match(server, /Erfinde weder Fixkosten-IDs noch Kategorien/);
+  assert.match(server, /vorrangig bookingText \(den originalen N26-Buchungstext\)/);
+  assert.match(server, /muss einer erlaubten Kategorie ungleich Sonstiges zugeordnet werden/);
+  assert.match(server, /suggestedFixedCostId \|\| item\.suggestedCategory/);
+  assert.match(server, /model: "N26-Buchungstext"/);
+  assert.match(server, /Antworte ausschließlich als JSON-Objekt mit summary, findings und nextSteps/);
+  assert.match(app, /data-ai-summary/);
+  assert.match(app, /data-ai-finding-field="detail"/);
+  assert.match(app, /data-action="add-ai-finding"/);
+  assert.match(app, /data-action="delete-ai-finding"/);
+  assert.match(app, /closedAiAnalysisPeriod = monthKey\(ui\.month\)/);
+  assert.doesNotMatch(app, /data-ai-analysis-editor/);
+});
+
+test("KI-Automatik läuft im Hintergrund, protokolliert Änderungen und bereinigt die Prognose", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("./public/dashboard/styles.css", import.meta.url), "utf8");
+  assert.match(server, /initialAutomation/);
+  assert.match(server, /kind=loan und loanId aus loans/);
+  assert.match(app, /KI-Automatik – Änderungen je Monat/);
+  assert.match(app, /zeitanteiliger Rest/);
+  assert.match(app, /classifiedOtherActual/);
+  assert.match(styles, /\.ai-change-list/);
+});
+
+test("Weitere Ausgaben zeigen nur eine Betragssumme und KI-Automatik ist erneut ausführbar", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  assert.match(app, /data-label="Betrag">\$\{money\(summary\.otherActual\)\}/);
+  assert.doesNotMatch(app, /data-label="Plan">\$\{money\(summary\.otherPlan\)\}/);
+  assert.doesNotMatch(app, /data-label="Plan">\$\{money\(summary\.incomePlan\)\}/);
+  assert.match(app, /data-action="run-admin-automation"/);
+  assert.match(app, /\/api\/admin\/automation\/run/);
+  assert.match(server, /AI_AUTOMATION_MINUTES \* 60_000/);
+  assert.match(server, /runBackgroundAutomation\("startup"\)/);
+});
+
+test("Weitere Ausgaben werden automatisch synchronisiert und manuelle Einträge sind KI-geschützt", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  const reconciliation = readFileSync(new URL("./bank-reconciliation.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /Durch N26 ersetzen|import-n26-expenses/);
+  assert.doesNotMatch(server, /import-n26-expenses|replaceMonthExpensesFromN26/);
+  assert.match(app, /refreshDataFromServer/);
+  assert.match(app, /x-data-version/);
+  assert.match(app, /entrySource: "receipt"/);
+  assert.match(app, /entrySource: "manual"/);
+  assert.match(reconciliation, /Nur echte Bankumsätze werden automatisch verändert/);
+});
+
+test("ChatGPT ist zweite KI und sämtliche Konfiguration ist im Adminpanel änderbar", () => {
+  const app = readFileSync(new URL("./public/dashboard/app.js", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./docker-server.mjs", import.meta.url), "utf8");
+  const compose = readFileSync(new URL("./docker-compose.yml", import.meta.url), "utf8");
+  const installer = readFileSync(new URL("./install-unraid.sh", import.meta.url), "utf8");
+  assert.match(server, /OPENAI_API_KEY/);
+  assert.match(server, /https:\/\/api\.openai\.com\/v1/);
+  assert.match(server, /selectedAiProviders/);
+  assert.match(server, /completeWithAi/);
+  assert.match(server, /\/api\/admin\/settings/);
+  assert.match(server, /store: false/);
+  assert.match(app, /data-admin-secret="openaiApiKey"/);
+  assert.match(app, /data-admin-field="aiProvider"/);
+  assert.match(app, /data-action="save-admin-settings"/);
+  assert.match(app, /\/api\/ai\/analyze/);
+  assert.match(compose, /OPENAI_API_KEY_FILE/);
+  assert.match(compose, /\.\/config:\/app\/config\s*$/m);
+  assert.match(installer, /migrate_legacy_secret OPENAI_API_KEY openai_api_key/);
 });

@@ -26,6 +26,10 @@
   let data;
   let storageMode = "server";
   let saveTimer;
+  let saveInFlight = false;
+  let hasPendingLocalChanges = false;
+  let syncedData = null;
+  let localChangeSerial = 0;
   let toastTimer;
   let pendingLegacyMigrationCount = 0;
   let pendingCategoryMigration = false;
@@ -35,6 +39,7 @@
   let pendingLoanBankMatchMigration = false;
   let pendingIncomeBankMatchMigration = false;
   let pendingCarryoverBaselineMigration = false;
+  let pendingManualFieldCleanup = false;
   const today = new Date();
   function loadTheme() {
     const saved = localStorage.getItem(THEME_KEY);
@@ -63,13 +68,17 @@
     bankingSelectedProvider: "",
     bankingProviderCountry: "",
     bankingTestResult: null,
-    bankingTransactionYear: "",
-    bankingTransactionMonth: "",
+    bankingTransactionSearch: "",
+    bankingTransactionDirection: "all",
+    bankingTransactionDateFrom: "",
+    bankingTransactionDateTo: "",
+    bankingTransactionFiltersInitialized: false,
     draggedTile: null,
     bulkSelections: {},
     masterSectionState: loadMasterSectionState(),
-    unassignedN26Transactions: null,
     ollamaAnalysis: null,
+    ollamaAnalysisEditing: false,
+    closedAiAnalysisPeriod: "",
     admin: null,
     adminTests: {},
   };
@@ -80,6 +89,78 @@
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
+
+  function renderAiMarkdown(value) {
+    const lines = String(value || "")
+      .replace(/\\([#*_`-])/g, "$1")
+      .split(/\r?\n/);
+    const inline = (line) => escapeHtml(line)
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>");
+    const output = [];
+    let inList = false;
+    const closeList = () => {
+      if (inList) output.push("</ul>");
+      inList = false;
+    };
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        closeList();
+        continue;
+      }
+      const heading = /^(#{1,3})\s+(.+)$/.exec(line);
+      if (heading) {
+        closeList();
+        const level = Math.min(4, heading[1].length + 1);
+        output.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+        continue;
+      }
+      const listItem = /^(?:[-*]|\d+\.)\s+(.+)$/.exec(line);
+      if (listItem) {
+        if (!inList) output.push("<ul>");
+        inList = true;
+        output.push(`<li>${inline(listItem[1])}</li>`);
+        continue;
+      }
+      closeList();
+      output.push(`<p>${inline(line)}</p>`);
+    }
+    closeList();
+    return output.join("");
+  }
+
+  function normalizeAiAnalysis(entry = {}) {
+    const legacyText = String(entry.analysis || entry.error || "").trim();
+    return {
+      ...entry,
+      summary: String(entry.summary || legacyText || "Keine Analyse verfügbar.").trim(),
+      findings: (Array.isArray(entry.findings) ? entry.findings : []).map((finding, index) => ({
+        id: String(finding?.id || `finding-${index + 1}`),
+        title: String(finding?.title || "Auffälligkeit"),
+        detail: String(finding?.detail || ""),
+        reference: String(finding?.reference || ""),
+        status: ["open", "resolved", "ignored"].includes(String(finding?.status)) ? String(finding.status) : "open",
+      })),
+      nextSteps: (Array.isArray(entry.nextSteps) ? entry.nextSteps : []).map(String).filter(Boolean),
+    };
+  }
+
+  function renderStructuredAiAnalysis(entry) {
+    const analysis = normalizeAiAnalysis(entry);
+    const statusLabel = { open: "Offen", resolved: "Erledigt", ignored: "Ignoriert" };
+    const findings = analysis.findings.length
+      ? analysis.findings.map((finding) => `<article class="ai-finding"><div class="ai-finding-head"><h4>${escapeHtml(finding.title)}</h4><span class="ai-finding-status is-${escapeHtml(finding.status)}">${statusLabel[finding.status]}</span></div>${finding.reference ? `<p class="ai-finding-reference">${escapeHtml(finding.reference)}</p>` : ""}${finding.detail ? `<p>${escapeHtml(finding.detail)}</p>` : ""}</article>`).join("")
+      : '<p class="muted">Keine einzelnen Auffälligkeiten gefunden.</p>';
+    const nextSteps = analysis.nextSteps.length ? `<ul>${analysis.nextSteps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ul>` : '<p class="muted">Keine weiteren Prüfschritte vorgeschlagen.</p>';
+    return `<div class="ai-analysis-sections"><section><h3>Kurzfazit</h3><p>${escapeHtml(analysis.summary)}</p></section><section><h3>Auffälligkeiten</h3><div class="ai-findings">${findings}</div></section><section><h3>Nächste Schritte</h3>${nextSteps}</section></div>`;
+  }
+
+  function renderStructuredAiEditor(entry) {
+    const analysis = normalizeAiAnalysis(entry);
+    const findings = analysis.findings.map((finding, index) => `<article class="ai-finding-editor" data-ai-finding-index="${index}"><label><span>Titel</span><input class="field-input" data-ai-finding-field="title" value="${escapeHtml(finding.title)}"></label><label><span>Buchungsbezug</span><input class="field-input" data-ai-finding-field="reference" value="${escapeHtml(finding.reference)}"></label><label><span>Beschreibung</span><textarea class="field-textarea" data-ai-finding-field="detail">${escapeHtml(finding.detail)}</textarea></label><div class="ai-finding-editor-actions"><label><span>Status</span><select class="field-select" data-ai-finding-field="status"><option value="open"${finding.status === "open" ? " selected" : ""}>Offen</option><option value="resolved"${finding.status === "resolved" ? " selected" : ""}>Erledigt</option><option value="ignored"${finding.status === "ignored" ? " selected" : ""}>Ignoriert</option></select></label><button class="button button-soft" data-action="delete-ai-finding" data-index="${index}">Entfernen</button></div></article>`).join("");
+    return `<div class="ai-analysis-form"><label><span>Kurzfazit</span><textarea class="field-textarea ai-summary-editor" data-ai-summary>${escapeHtml(analysis.summary)}</textarea></label><div class="ai-analysis-form-head"><h3>Auffälligkeiten</h3><button class="button button-soft" data-action="add-ai-finding">+ Auffälligkeit</button></div><div class="ai-findings">${findings || '<p class="muted">Noch keine Auffälligkeit eingetragen.</p>'}</div><label><span>Nächste Schritte (eine Zeile je Eintrag)</span><textarea class="field-textarea" data-ai-next-steps>${escapeHtml(analysis.nextSteps.join("\n"))}</textarea></label></div>`;
+  }
 
   const num = (value) => {
     if (value === "" || value === null || value === undefined) return null;
@@ -118,6 +199,13 @@
     for (const section of ["income", "fixed", "loans", "oneOffExpenses"]) month.actuals[section] ||= {};
     month.manualIncome = Array.isArray(month.manualIncome) ? month.manualIncome : [];
     month.manualExpenses = Array.isArray(month.manualExpenses) ? month.manualExpenses : [];
+    for (const item of [...month.manualIncome, ...month.manualExpenses]) {
+      if (num(item.actual) === null && num(item.amount) !== null) item.actual = num(item.amount);
+      if (Object.hasOwn(item, "amount") || Object.hasOwn(item, "includeInPlan") || Object.hasOwn(item, "excludeFromPlan")) pendingManualFieldCleanup = true;
+      delete item.amount;
+      delete item.includeInPlan;
+      delete item.excludeFromPlan;
+    }
     month.notes ||= "";
     return month;
   }
@@ -143,11 +231,9 @@
           name: item.name,
           account: item.account || "Privatkonto",
           date: item.date || "",
-          amount: item.amount,
-          actual: num(actual.actual),
+          actual: num(actual.actual) ?? num(item.amount),
           status: actual.status || item.status || "Offen",
           note: item.note || "",
-          includeInPlan: false,
         });
       }
       delete month.actuals.income[item.id];
@@ -162,11 +248,9 @@
           date: item.date || "",
           name: item.name,
           category: item.category || "Sonstiges",
-          amount: item.amount,
-          actual: num(actual.actual),
+          actual: num(actual.actual) ?? num(item.amount),
           status: actual.status || item.status || "Offen",
           note: item.note || "",
-          excludeFromPlan: !item.date,
         });
       }
       delete month.actuals.oneOffExpenses[item.id];
@@ -221,9 +305,13 @@
     candidate.settings.currency ||= "EUR";
     candidate.settings.locale ||= "de-DE";
     candidate.settings.quarterMonths ||= [3, 6, 9, 12];
-    candidate.settings.serverAddress ||= "192.168.0.83";
+    candidate.settings.serverAddress ||= window.location.hostname;
     candidate.settings.serverPort ||= 7777;
-    candidate.settings.n26CategoryRules = candidate.settings.n26CategoryRules && typeof candidate.settings.n26CategoryRules === "object" && !Array.isArray(candidate.settings.n26CategoryRules) ? candidate.settings.n26CategoryRules : {};
+    candidate.settings.n26CategoryRules = candidate.settings.n26CategoryRules
+      && typeof candidate.settings.n26CategoryRules === "object"
+      && !Array.isArray(candidate.settings.n26CategoryRules)
+      ? candidate.settings.n26CategoryRules : {};
+    candidate.aiAnalyses = candidate.aiAnalyses && typeof candidate.aiAnalyses === "object" && !Array.isArray(candidate.aiAnalyses) ? candidate.aiAnalyses : {};
     const carryoverBaseline = candidate.settings.carryoverBaseline;
     if (!carryoverBaseline
       || !/^(20\\d{2})-(0[1-9]|1[0-2])$/.test(String(carryoverBaseline.period || ""))
@@ -271,6 +359,7 @@
       }
     }
     for (const item of candidate.loans) {
+      if (typeof item.mandateReference !== "string") item.mandateReference = "";
       if (typeof item.bankMatch !== "string") {
         item.bankMatch = "";
         pendingLoanBankMatchMigration = true;
@@ -327,6 +416,22 @@
       .filter(Boolean))]
       .sort((left, right) => left.localeCompare(right, "de"));
     if (!candidate.categories.includes("Sonstiges")) candidate.categories.push("Sonstiges");
+    // In älteren Versionen blieb nach einer manuellen Korrektur die Quelle
+    // „pending-ai“ erhalten. Diese eindeutig vom Benutzer korrigierten
+    // N26-Zeilen werden einmalig in vorrangige Händlerregeln übernommen.
+    for (const month of Object.values(candidate.months)) {
+      for (const expense of month.manualExpenses || []) {
+        if (!isBankManagedEntry(expense)
+          || String(expense.categorySource || "") !== "pending-ai"
+          || !expense.category || expense.category === "Sonstiges") continue;
+        const key = n26MerchantRuleKey(expense);
+        if (!key) continue;
+        candidate.settings.n26CategoryRules[key] = expense.category;
+        expense.categorySource = "manual-rule";
+        expense.categoryConfidence = 1;
+        pendingManualFieldCleanup = true;
+      }
+    }
     return candidate;
   }
 
@@ -413,10 +518,10 @@
     const stored = month.actuals?.[section]?.[id] || {};
     const paymentDate = String(stored.paymentDate || "");
     if (expectedPeriod && paymentDate && !paymentDate.startsWith(expectedPeriod)) {
-      return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingCounterparty: "" };
+      return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingAccountUid: "", bankingCounterparty: "" };
     }
     if (expectedPeriod && !paymentDate && (stored.status !== "Erhalten" || num(stored.actual) === null)) {
-      return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingCounterparty: "" };
+      return { actual: null, status: defaultStatus, paymentDate: "", bankingProvider: "", bankingTransactionId: "", bankingAccount: "", bankingAccountUid: "", bankingCounterparty: "" };
     }
     return {
       actual: num(stored.actual),
@@ -425,6 +530,7 @@
       bankingProvider: stored.bankingProvider || "",
       bankingTransactionId: stored.bankingTransactionId || "",
       bankingAccount: stored.bankingAccount || "",
+      bankingAccountUid: stored.bankingAccountUid || "",
       bankingCounterparty: stored.bankingCounterparty || "",
     };
   }
@@ -503,15 +609,13 @@
     income.push(...month.manualIncome.map((item) => {
       const isCash = item.type === "Bargeld";
       const isTransfer = item.type === "Umbuchung" || Boolean(item.excludeFromActual);
-      const includeInPlan = !isCash && !isTransfer && item.includeInPlan === true;
       return {
         ...item,
         kind: "manualIncome",
-        plan: num(item.amount) ?? 0,
+        plan: 0,
         actual: num(item.actual),
         paymentDate: item.paymentDate || (item.status === "Erhalten" ? item.date || "" : ""),
-        includeInPlan,
-        excludeFromPlan: !includeInPlan,
+        excludeFromPlan: true,
         excludeFromActual: isCash || isTransfer,
       };
     }));
@@ -529,7 +633,13 @@
       ...actualRecord(month, "loans", item.id, "Offen", budgetPeriod.key),
     }));
     const other = newestExpensesFirst(month.manualExpenses)
-      .map((item) => ({ ...item, kind: "manualExpense", plan: num(item.amount) ?? 0, actual: num(item.actual), excludeFromPlan: Boolean(item.excludeFromPlan) }));
+      .map((item) => ({
+        ...item,
+        kind: "manualExpense",
+        plan: 0,
+        actual: num(item.actual),
+        excludeFromPlan: true,
+      }));
 
     const actualValues = [
       ...income.filter((item) => !item.excludeFromActual).map((item) => item.actual),
@@ -539,12 +649,12 @@
     ];
     const hasActual = actualValues.some((value) => value !== null && value !== undefined);
     const recurringIncomePlan = sum(income.filter((item) => item.kind !== "manualIncome").map((item) => item.plan));
-    const oneOffIncomePlan = sum(income.filter((item) => item.kind === "manualIncome" && !item.excludeFromPlan).map((item) => item.plan));
+    const oneOffIncomePlan = 0;
     const incomePlan = sum(income.filter((item) => !item.excludeFromPlan).map((item) => item.plan));
     const fixedPlan = sum(fixed.map((item) => item.plan));
     const fixedReservePlan = sum(data.fixedCosts.map((item) => item.monthlyReserve));
     const loanPlan = sum(loans.map((item) => item.plan));
-    const otherPlan = sum(other.filter((item) => !item.excludeFromPlan).map((item) => item.plan));
+    const otherPlan = 0;
     const expensePlan = fixedPlan + loanPlan + otherPlan;
     const recurringIncomeActual = sum(income.filter((item) => item.kind !== "manualIncome").map((item) => item.actual));
     const oneOffIncomeActual = sum(income.filter((item) => item.kind === "manualIncome" && !item.excludeFromActual).map((item) => item.actual));
@@ -598,23 +708,55 @@
   }
 
   function forecastForMonth(monthIndex) {
-    const current = monthModel(monthIndex).summary;
-    const completedMonths = Array.from({ length: monthIndex }, (_, index) => monthModel(index).summary)
-      .filter((item) => item.hasActual);
+    const currentModel = monthModel(monthIndex);
+    const current = currentModel.summary;
+    const categorizedOtherActual = (model) => sum(model.other.map((item) => item.actual));
+    const completedMonths = Array.from({ length: monthIndex }, (_, index) => monthModel(index))
+      .filter((model) => model.summary.hasActual);
     const averageOtherActual = completedMonths.length
-      ? sum(completedMonths.map((item) => item.otherActual)) / completedMonths.length
+      ? sum(completedMonths.map((model) => categorizedOtherActual(model))) / completedMonths.length
       : null;
-    const estimatedOther = Math.max(current.otherPlan, current.otherActual, averageOtherActual ?? 0);
-    const income = current.incomePlan;
+    const classifiedOtherActual = categorizedOtherActual(currentModel);
+    const period = periodAtOffset(Number(data.settings.planYear), monthIndex, 0);
+    const currentSerial = today.getFullYear() * 12 + today.getMonth();
+    const periodSerial = period.year * 12 + period.month;
+    const daysInMonth = new Date(period.year, period.month + 1, 0).getDate();
+    const remainingDays = periodSerial === currentSerial ? Math.max(0, daysInMonth - today.getDate()) : periodSerial > currentSerial ? daysInMonth : 0;
+    const remainingMonthShare = daysInMonth ? remainingDays / daysInMonth : 0;
+    const openCurrentIncome = sum(currentModel.income
+      .filter((item) => item.kind === "income" && !item.paymentDate && item.status !== "Erhalten")
+      .map((item) => item.plan));
+    const expectedBankIncome = openCurrentIncome;
+    const openOtherPlan = sum(currentModel.other.filter((item) => item.status !== "Bezahlt").map((item) => item.plan));
+    let remainingOther;
+    if (periodSerial < currentSerial) remainingOther = 0;
+    else if (periodSerial > currentSerial) remainingOther = Math.max(current.otherPlan, averageOtherActual ?? 0);
+    else {
+      const expectedMonthlyOther = Math.max(current.otherPlan, averageOtherActual ?? 0);
+      const historicalRemainder = Math.max(0, expectedMonthlyOther - classifiedOtherActual) * remainingMonthShare;
+      remainingOther = Math.max(openOtherPlan, historicalRemainder);
+    }
+    const estimatedOther = classifiedOtherActual + remainingOther;
+    // Einnahmen und Kontostandsprognose bleiben strikt im ausgewählten
+    // Budgetmonat. Ein Gehalt des Folgemonats wird weder als Einnahme noch
+    // als bevorstehender Kontoeingang des aktuellen Monats berücksichtigt.
+    const income = current.incomeActual + openCurrentIncome;
     const expenses = current.fixedPlan + current.loanPlan + estimatedOther;
     return {
       comparisonMonthCount: completedMonths.length,
       averageOtherActual,
+      classifiedOtherActual,
       estimatedOther,
+      remainingDays,
+      remainingMonthShare,
+      timeAdjusted: periodSerial === currentSerial,
       income,
+      expectedBankIncome,
+      openCurrentIncome,
       expenses,
       balance: income - expenses,
-      remainingOther: Math.max(0, estimatedOther - current.otherActual),
+      cashFlowBalance: income - expenses,
+      remainingOther,
     };
   }
 
@@ -656,6 +798,86 @@
     }
   }
 
+  const dataClone = (value) => structuredClone(value);
+
+  function n26MerchantRuleKey(entry) {
+    return String(entry?.bankingCounterparty || entry?.name || entry?.note || "")
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      .replace(/\b(gmbh|ag|se|sarl|ltd|inc|deutschland|niederlassung)\b/g, " ")
+      .replace(/[^a-z0-9]+/g, " ").trim();
+  }
+
+  function learnN26CategoryRule(entry) {
+    if (!isBankManagedEntry(entry)) return false;
+    const key = n26MerchantRuleKey(entry);
+    if (!key) return false;
+    data.settings.n26CategoryRules ||= {};
+    if (!entry.category || entry.category === "Sonstiges") {
+      if (!Object.hasOwn(data.settings.n26CategoryRules, key)) return false;
+      delete data.settings.n26CategoryRules[key];
+      entry.categorySource = "pending-ai";
+      return true;
+    }
+    data.settings.n26CategoryRules[key] = entry.category;
+    entry.categorySource = "manual-rule";
+    entry.categoryConfidence = 1;
+    entry.categoryUpdatedAt = new Date().toISOString();
+    return true;
+  }
+
+  function isBankManagedEntry(entry) {
+    return Boolean(String(entry?.bankingTransactionId || "").trim());
+  }
+
+  function mergeServerAutomationData(localCandidate, serverCandidate) {
+    const merged = dataClone(localCandidate);
+    merged.aiAutomationLog = dataClone(serverCandidate.aiAutomationLog || []);
+    merged.months ||= {};
+    for (const key of new Set([...Object.keys(localCandidate.months || {}), ...Object.keys(serverCandidate.months || {})])) {
+      const localMonth = localCandidate.months?.[key] || emptyMonthData();
+      const serverMonth = serverCandidate.months?.[key] || emptyMonthData();
+      const targetMonth = merged.months[key] ||= emptyMonthData();
+      const protectedExpenses = (localMonth.manualExpenses || []).filter((entry) => !isBankManagedEntry(entry));
+      const bankExpenses = (serverMonth.manualExpenses || []).filter(isBankManagedEntry);
+      targetMonth.manualExpenses = [...protectedExpenses, ...dataClone(bankExpenses)];
+      const protectedIncome = (localMonth.manualIncome || []).filter((entry) => !isBankManagedEntry(entry));
+      const bankIncome = (serverMonth.manualIncome || []).filter(isBankManagedEntry);
+      targetMonth.manualIncome = [...protectedIncome, ...dataClone(bankIncome)];
+      targetMonth.actuals ||= {};
+      for (const section of ["income", "fixed", "loans", "oneOffExpenses"]) {
+        const localRecords = localMonth.actuals?.[section] || {};
+        const serverRecords = serverMonth.actuals?.[section] || {};
+        targetMonth.actuals[section] = { ...dataClone(localRecords) };
+        for (const [id, record] of Object.entries(serverRecords)) {
+          if (isBankManagedEntry(record) || record?.bankingMatchedAt) targetMonth.actuals[section][id] = dataClone(record);
+        }
+      }
+    }
+    merged.updatedAt = serverCandidate.updatedAt;
+    return ensureDataShape(merged);
+  }
+
+  function activeEditor() {
+    const element = document.activeElement;
+    return element?.matches?.("input, textarea, select, [contenteditable='true']");
+  }
+
+  async function refreshDataFromServer({ force = false } = {}) {
+    if (storageMode !== "server" || saveInFlight || hasPendingLocalChanges || saveTimer || (!force && activeEditor())) return false;
+    try {
+      const response = await fetch("/api/data", { cache: "no-store" });
+      if (!response.ok) return false;
+      const remote = ensureDataShape(await response.json());
+      if (String(remote.updatedAt || "") === String(syncedData?.updatedAt || "")) return false;
+      data = remote;
+      syncedData = dataClone(remote);
+      renderShell();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function setSaveState(state, label) {
     const dot = root.querySelector("[data-save-dot]");
     const text = root.querySelector("[data-save-label]");
@@ -665,23 +887,57 @@
   }
 
   async function saveNow() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (saveInFlight) {
+      hasPendingLocalChanges = true;
+      return;
+    }
+    saveInFlight = true;
+    const savingSerial = localChangeSerial;
+    const localSnapshot = dataClone(data);
     data.updatedAt = new Date().toISOString();
+    localSnapshot.updatedAt = data.updatedAt;
     setSaveState("saving", "Speichert …");
     if (storageMode === "server") {
       try {
-        const response = await fetch("/api/data", {
+        let payload = localSnapshot;
+        let expectedVersion = String(syncedData?.updatedAt || "");
+        let response = await fetch("/api/data", {
           method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(data),
+          headers: { "content-type": "application/json", "x-data-version": expectedVersion },
+          body: JSON.stringify(payload),
         });
+        if (response.status === 409) {
+          const conflict = await response.json();
+          const remote = ensureDataShape(conflict.data);
+          payload = mergeServerAutomationData(payload, remote);
+          payload.updatedAt = new Date().toISOString();
+          expectedVersion = String(remote.updatedAt || "");
+          response = await fetch("/api/data", {
+            method: "PUT",
+            headers: { "content-type": "application/json", "x-data-version": expectedVersion },
+            body: JSON.stringify(payload),
+          });
+        }
         if (!response.ok) throw new Error("Speichern fehlgeschlagen");
         const result = await response.json();
-        if (result.cleanedFixedCostDuplicates && result.data) {
-          data = ensureDataShape(result.data);
-          renderShell();
+        const savedData = ensureDataShape(result.data || payload);
+        syncedData = dataClone(savedData);
+        if (localChangeSerial === savingSerial) {
+          data = savedData;
+          hasPendingLocalChanges = false;
+        } else {
+          data = mergeServerAutomationData(data, savedData);
+          hasPendingLocalChanges = true;
+        }
+        saveInFlight = false;
+        renderShell();
+        if (result.cleanedFixedCostDuplicates) {
           showToast(`${result.cleanedFixedCostDuplicates} N26-Fixkostenduplikat(e) automatisch bereinigt.`);
         }
         setSaveState("saved", "In PostgreSQL gespeichert");
+        if (hasPendingLocalChanges) queueSave();
         return;
       } catch {
         storageMode = "local";
@@ -689,29 +945,18 @@
       }
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    syncedData = dataClone(data);
+    hasPendingLocalChanges = false;
     setSaveState("local", "Nur auf diesem Gerät gespeichert");
+    saveInFlight = false;
   }
 
   function queueSave() {
     clearTimeout(saveTimer);
+    localChangeSerial += 1;
+    hasPendingLocalChanges = true;
     setSaveState("saving", "Speichert …");
     saveTimer = setTimeout(saveNow, 420);
-  }
-
-  async function saveN26Assignments() {
-    clearTimeout(saveTimer);
-    data.updatedAt = new Date().toISOString();
-    setSaveState("saving", "Übernahme wird gespeichert …");
-    const response = await fetch("/api/data", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(data),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || result.saved !== true) {
-      throw new Error(result.error || "Die Übernahme konnte nicht in PostgreSQL gespeichert werden.");
-    }
-    setSaveState("saved", "In PostgreSQL gespeichert");
   }
 
   function showToast(message) {
@@ -751,7 +996,11 @@
   }
 
   function actualInput(value, attrs) {
-    return `<input class="cell-input" type="number" step="0.01" inputmode="decimal" value="${value ?? ""}" placeholder="0,00" ${attrs} aria-label="Ist-Betrag" />`;
+    return currencyInput(`<input class="cell-input" type="number" step="0.01" inputmode="decimal" value="${value ?? ""}" placeholder="0,00" ${attrs} aria-label="Betrag" />`);
+  }
+
+  function currencyInput(input) {
+    return `<span class="currency-input">${input}<span class="currency-input-symbol" aria-hidden="true">€</span></span>`;
   }
 
   function categorySelect(value, attrs) {
@@ -763,7 +1012,8 @@
   function masterInput(collection, item, field, type = "text", extraClass = "") {
     const value = item[field] ?? "";
     const step = type === "number" ? ' step="0.01" inputmode="decimal"' : "";
-    return `<input class="cell-input is-plan ${extraClass}" type="${type}"${step} value="${escapeHtml(value)}" data-master-collection="${collection}" data-master-id="${escapeHtml(item.id)}" data-field="${field}" data-type="${type}" />`;
+    const input = `<input class="cell-input is-plan ${extraClass}" type="${type}"${step} value="${escapeHtml(value)}" data-master-collection="${collection}" data-master-id="${escapeHtml(item.id)}" data-field="${field}" data-type="${type}" />`;
+    return type === "number" ? currencyInput(input) : input;
   }
 
   function deleteButton(collection, id) {
@@ -789,7 +1039,7 @@
         <option value="" selected disabled>Status setzen …</option>
         ${statuses.map((status) => `<option value="${status}">${status}</option>`).join("")}
       </select>
-      <button class="button" data-action="bulk-plan-to-actual" data-scope="${escapeHtml(scope)}">Plan als Ist übernehmen</button>
+      ${scope === "month-other" ? "" : `<button class="button" data-action="bulk-plan-to-actual" data-scope="${escapeHtml(scope)}">Plan als Ist übernehmen</button>`}
       <button class="button button-soft" data-action="clear-bulk" data-scope="${escapeHtml(scope)}">Auswahl aufheben</button>
     </div>`;
   }
@@ -838,7 +1088,7 @@
       const value = minValue + ((maxValue - minValue) * index) / 4;
       const py = y(value);
       return `<line class="chart-grid-line" x1="${left}" x2="${width - right}" y1="${py}" y2="${py}" />
-        <text class="chart-axis-label" x="${left - 10}" y="${py + 4}" text-anchor="end">${Math.round(value / 100) * 100}</text>`;
+        <text class="chart-axis-label" x="${left - 10}" y="${py + 4}" text-anchor="end">${Math.round(value / 100) * 100} €</text>`;
     }).join("");
     const paths = series.map((item) => {
       const points = rows.map((row, index) => `${x(index)},${y(row[item.key])}`).join(" ");
@@ -910,7 +1160,7 @@
   }
 
   function incomeRows(model) {
-    if (!model.income.length) return '<tr class="empty-row"><td colspan="7"><div class="empty-state"><strong>Keine Einnahmen geplant.</strong></div></td></tr>';
+    if (!model.income.length) return '<tr class="empty-row"><td colspan="5"><div class="empty-state"><strong>Keine Einnahmen vorhanden.</strong></div></td></tr>';
     return model.income.map((item) => {
       const manual = item.kind === "manualIncome";
       const attrs = manual
@@ -918,21 +1168,47 @@
         : `data-month-section="income" data-month-id="${escapeHtml(item.id)}"`;
       const isCash = manual && item.type === "Bargeld";
       const isTransfer = manual && item.type === "Umbuchung";
+      const amountEditable = manual && !isBankManagedEntry(item);
+      const accountName = configuredBankAccountName(item);
       const rowState = isCash
         ? ' class="is-cash-income" title="Bargeld – wird nicht in den Summen berücksichtigt"'
         : isTransfer
           ? ' class="is-transfer-income" title="Interne Umbuchung – wird nicht in den Summen berücksichtigt"'
-          : item.excludeFromPlan ? ' class="is-excluded" title="Einmalige Einnahme – nur im Ist berücksichtigt"' : "";
+          : "";
       return `<tr${rowState}>
         <td data-label="Typ">${manual ? `<select class="cell-select${isCash ? " is-cash" : ""}" ${attrs} data-field="type"><option value="Einmalig"${!isCash && !isTransfer ? " selected" : ""}>Einmalig</option><option value="Bargeld"${isCash ? " selected" : ""}>Bargeld</option><option value="Umbuchung"${isTransfer ? " selected" : ""}>Umbuchung</option></select>` : escapeHtml(item.type || "Regelmäßig")}</td>
-        <td data-label="Beschreibung">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.name)}" ${attrs} data-field="name" />` : escapeHtml(item.name)}</td>
-        <td data-label="Konto">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.account || "")}" ${attrs} data-field="account" />` : `<span class="muted-cell">${escapeHtml(item.account || "")}</span>`}</td>
-        <td data-label="Eingang"><span class="muted-cell">${manual ? "–" : escapeHtml(item.date || "")}</span></td>
-        <td class="number-cell" data-label="Plan">${manual ? `<div class="manual-income-plan"><input class="cell-input is-plan" type="number" step="0.01" value="${item.plan}" ${attrs} data-field="amount" data-type="number" /><label class="plan-toggle"><input type="checkbox" ${attrs} data-field="includeInPlan" data-type="boolean"${item.includeInPlan ? " checked" : ""}${isCash || isTransfer ? " disabled" : ""} /><span>Zum Plan addieren</span></label></div>` : money(item.plan)}</td>
-        <td data-label="Ist">${manual ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : `<span class="number-cell">${item.paymentDate ? money(item.actual) : "–"}</span>`}</td>
+        <td data-label="Beschreibung"><span class="readonly-booking-text">${escapeHtml(item.name)}</span></td>
+        <td data-label="Konto"><span class="readonly-booking-text">${escapeHtml(accountName)}</span></td>
+        <td data-label="Betrag">${amountEditable ? actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`) : `<span class="number-cell">${(manual || item.paymentDate) && item.actual !== null && item.actual !== undefined ? money(item.actual) : "–"}</span>`}</td>
         <td data-label="Zahlung">${manual ? `<div class="manual-income-payment ${item.paymentDate ? "is-paid" : "is-open"}">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "income", true)}${item.paymentDate ? `<span class="manual-income-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>` : `<div class="loan-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"><strong>${item.paymentDate ? "Erhalten" : "Noch offen"}</strong>${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div>`}</td>
       </tr>`;
     }).join("");
+  }
+
+  function configuredBankAccountName(item) {
+    const banking = ui.banking || {};
+    const accounts = Array.isArray(banking.accounts) ? banking.accounts : [];
+    const transactions = Array.isArray(banking.transactions) ? banking.transactions : [];
+    // Für regelmäßige Einnahmen und N26-Gutschriften ist das in der
+    // Bankkonto-Konfiguration benannte Hauptkonto maßgeblich. Dadurch
+    // können alte Planwerte oder fehlerhafte Space-IDs („Dienstreise“)
+    // die Anzeige nicht mehr überschreiben.
+    const mainAccount = accounts.find((entry) => /hauptkonto/i.test(String(entry.custom_name || "").trim()))
+      || accounts.find((entry) => /hauptkonto/i.test(String(entry.display_name || "").trim()));
+    if (mainAccount && (item.kind === "income" || /^n26$/i.test(String(item.bankingProvider || "")))) {
+      return String(mainAccount.custom_name || mainAccount.display_name || "Hauptkonto");
+    }
+    // Nur manuell angelegte Einnahmen und Bargeld ohne Bankbezug verwenden
+    // weiterhin ihr ausdrücklich gespeichertes Konto.
+    if (!String(item.bankingTransactionId || "").trim()) return String(item.account || "–");
+    const transaction = transactions.find((entry) => String(entry.external_id || "") === String(item.bankingTransactionId || ""));
+    const accountUid = String(item.bankingAccountUid || transaction?.account_uid || "");
+    const storedName = String(item.bankingAccount || item.account || "").trim();
+    const normalizedStoredName = storedName.toLocaleLowerCase("de");
+    const account = accounts.find((entry) => accountUid && String(entry.account_uid || "") === accountUid)
+      || accounts.find((entry) => normalizedStoredName && [entry.custom_name, entry.display_name]
+        .some((name) => String(name || "").trim().toLocaleLowerCase("de") === normalizedStoredName));
+    return String(account?.custom_name || account?.display_name || transaction?.account_name || storedName || "–");
   }
 
   function fixedRows(model) {
@@ -940,7 +1216,7 @@
     return model.fixed.map((item) => `<tr>
       <td class="select-cell">${bulkCheckbox(scope, item.id, item.name)}</td>
       <td data-label="Kategorie">${escapeHtml(item.category)}</td><td data-label="Posten">${escapeHtml(item.name)}</td><td class="muted-cell" data-label="Konto">${escapeHtml(item.account)}</td><td class="muted-cell" data-label="Fälligkeit">${escapeHtml(item.due)}</td>
-      <td class="number-cell" data-label="Plan">${money(item.plan)}</td><td data-label="Ist">${actualInput(item.actual, `data-month-section="fixed" data-month-id="${escapeHtml(item.id)}" data-field="actual" data-type="number"`)}</td>
+      <td class="number-cell" data-label="Plan">${money(item.plan)}</td><td data-label="Betrag">${actualInput(item.actual, `data-month-section="fixed" data-month-id="${escapeHtml(item.id)}" data-field="actual" data-type="number"`)}</td>
       <td data-label="Status"><div class="fixed-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"${item.bankingTransactionId ? ' title="Automatisch mit einem N26-Umsatz abgeglichen"' : ""}>${statusSelect(item.status, `data-month-section="fixed" data-month-id="${escapeHtml(item.id)}" data-field="status"`)}${item.paymentDate ? `<span class="fixed-payment-date">${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div></td>
     </tr>`).join("");
   }
@@ -948,26 +1224,25 @@
   function loanRows(model) {
     return model.loans.map((item) => `<tr>
       <td data-label="Kredit">${escapeHtml(item.name)}</td><td class="muted-cell" data-label="Abbuchung">${escapeHtml(item.due)}</td><td class="number-cell" data-label="Plan">${money(item.plan)}</td>
-      <td class="number-cell" data-label="Ist">${item.paymentDate ? money(item.actual) : "–"}</td>
+      <td class="number-cell" data-label="Betrag">${item.paymentDate ? money(item.actual) : "–"}</td>
       <td data-label="Zahlung"><div class="loan-payment-status ${item.paymentDate ? "is-paid" : "is-open"}"><strong>${item.paymentDate ? "Bezahlt" : "Noch offen"}</strong>${item.paymentDate ? `<span>${escapeHtml(shortDate(item.paymentDate))}</span>` : ""}</div></td>
     </tr>`).join("");
   }
 
   function otherRows(model) {
     const scope = "month-other";
-    if (!model.other.length) return '<tr class="empty-row"><td colspan="7"><div class="empty-state"><strong>Noch keine weiteren Ausgaben.</strong><span>Lege bei Bedarf eine freie Zeile an.</span></div></td></tr>';
+    if (!model.other.length) return '<tr class="empty-row"><td colspan="6"><div class="empty-state"><strong>Noch keine weiteren Ausgaben.</strong><span>Lege bei Bedarf eine freie Zeile an.</span></div></td></tr>';
     return model.other.map((item) => {
       const manual = item.kind === "manualExpense";
       const attrs = manual
         ? `data-manual-kind="manualExpenses" data-manual-id="${escapeHtml(item.id)}"`
         : `data-month-section="oneOffExpenses" data-month-id="${escapeHtml(item.id)}"`;
-      return `<tr${item.excludeFromPlan ? ' class="is-excluded" title="Ohne Datum: noch nicht in Summen enthalten"' : ""}>
+      return `<tr>
         <td class="select-cell">${bulkCheckbox(scope, item.id, item.name)}</td>
-        <td data-label="Datum">${manual ? `<input class="cell-input is-plan" type="date" value="${escapeHtml(item.date || "")}" ${attrs} data-field="date" />` : escapeHtml(item.date || "")}</td>
-        <td data-label="Beschreibung">${manual ? `<input class="cell-input is-plan" value="${escapeHtml(item.name)}" ${attrs} data-field="name" />` : escapeHtml(item.name)}</td>
+        <td data-label="Datum"><span class="readonly-booking-text">${escapeHtml(item.date ? shortDate(item.date) : "–")}</span></td>
+        <td data-label="Beschreibung"><span class="readonly-booking-text">${escapeHtml(item.name)}</span></td>
         <td data-label="Kategorie">${manual ? categorySelect(item.category, `${attrs} data-field="category"`) : escapeHtml(item.category)}</td>
-        <td class="number-cell" data-label="Plan">${manual ? `<input class="cell-input is-plan" type="number" step="0.01" value="${item.plan}" ${attrs} data-field="amount" data-type="number" />` : money(item.plan)}</td>
-        <td data-label="Ist">${actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`)}</td>
+        <td data-label="Betrag">${actualInput(item.actual, `${attrs} data-field="actual" data-type="number"`)}</td>
         <td data-label="Status">${statusSelect(item.status || "Offen", `${attrs} data-field="status"`, "expense", manual)}</td>
       </tr>`;
     }).join("");
@@ -982,139 +1257,6 @@
     if (!rows.length) return '<div class="empty-state"><strong>Keine geplanten Ausgaben in diesem Monat.</strong></div>';
     const max = Math.max(1, ...rows.map((item) => item[1]));
     return rows.map(([name, amount]) => `<div class="category-bar-row"><span>${escapeHtml(name)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, amount / max * 100)}%"></div></div><span class="category-amount">${money(amount)}</span></div>`).join("");
-  }
-
-  function assignedN26TransactionIds() {
-    const ids = new Set();
-    for (const month of Object.values(data.months || {})) {
-      for (const section of Object.values(month?.actuals || {})) {
-        for (const record of Object.values(section || {})) {
-          if (record?.bankingTransactionId) ids.add(String(record.bankingTransactionId));
-        }
-      }
-      for (const item of [...(month?.manualIncome || []), ...(month?.manualExpenses || [])]) {
-        if (item?.bankingTransactionId) ids.add(String(item.bankingTransactionId));
-      }
-    }
-    return ids;
-  }
-
-  function n26MerchantKey(transaction) {
-    return String(transaction?.counterparty || transaction?.name || transaction?.remittance || "")
-      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-      .replace(/\b(gmbh|ag|se|sarl|ltd|inc|deutschland|niederlassung)\b/g, " ")
-      .replace(/[^a-z0-9]+/g, " ").trim();
-  }
-
-  function n26CategoryFor(transaction) {
-    return data.settings.n26CategoryRules?.[n26MerchantKey(transaction)] || "Sonstiges";
-  }
-
-  function assignUnassignedN26Transaction(transaction, { name, category }) {
-    const month = ensureMonth(ui.month);
-    const externalId = String(transaction.external_id || "");
-    if (!externalId || month.manualExpenses.some((item) => String(item.bankingTransactionId || "") === externalId)) return false;
-    const resolvedCategory = category || "Sonstiges";
-    month.manualExpenses.push({
-      id: `n26-expense-${externalId}`,
-      date: String(transaction.booking_date || transaction.value_date || ""),
-      name: name || transaction.counterparty || transaction.remittance || "N26-Buchung",
-      category: resolvedCategory,
-      amount: Math.abs(Number(transaction.amount || 0)),
-      actual: Math.abs(Number(transaction.amount || 0)),
-      status: "Bezahlt",
-      note: String(transaction.remittance || "").trim().slice(0, 500),
-      // Ein gebuchter N26-Umsatz ist ein Ist-Wert und darf den Plan nicht zusätzlich erhöhen.
-      excludeFromPlan: true,
-      bankingProvider: "N26",
-      bankingTransactionId: externalId,
-      bankingAccount: String(transaction.account_name || ""),
-    });
-    if (!data.categories.includes(resolvedCategory)) data.categories.push(resolvedCategory);
-    const merchant = n26MerchantKey(transaction);
-    if (merchant) data.settings.n26CategoryRules[merchant] = resolvedCategory;
-    return true;
-  }
-
-  function isInternalN26Transfer(transaction) {
-    const value = `${String(transaction.counterparty || "")} ${String(transaction.remittance || "")}`;
-    return /\b(?:\d+\s*x\s*)?aufrundungsregel\b|\beinkommensverteiler\b|\bvon\s+.+\s+nach\s+.+\b/i.test(value);
-  }
-
-  function alreadyCategorizedN26Expense(transaction, period) {
-    const date = String(transaction.booking_date || transaction.value_date || "");
-    const amount = Math.abs(Number(transaction.amount || 0));
-    const merchant = n26MerchantKey(transaction);
-    const samePayment = (name, value, paymentDate) => {
-      const candidate = n26MerchantKey({ counterparty: name });
-      const sameMerchant = merchant && candidate && (merchant === candidate || merchant.includes(candidate) || candidate.includes(merchant));
-      return sameMerchant && String(paymentDate || "").slice(0, 10) === date.slice(0, 10)
-        && Math.abs(Math.abs(Number(value || 0)) - amount) < 0.005;
-    };
-    const month = data.months?.[period];
-    if (!month) return false;
-    if ((month.manualExpenses || []).some((item) => samePayment(item.name, item.actual ?? item.amount, item.paymentDate || item.date))) return true;
-    for (const item of data.fixedCosts || []) {
-      const record = month.actuals?.fixed?.[item.id];
-      if (record?.status === "Bezahlt" && samePayment(item.name, record.actual, record.paymentDate)) return true;
-    }
-    for (const item of data.loans || []) {
-      const record = month.actuals?.loans?.[item.id];
-      if (record?.status === "Bezahlt" && samePayment(item.name, record.actual, record.paymentDate)) return true;
-    }
-    return false;
-  }
-
-  function unassignedN26TransactionsForMonth({ includeKnownCategories = true } = {}) {
-    const period = `${data.settings.planYear}-${pad(ui.month + 1)}`;
-    const assigned = assignedN26TransactionIds();
-    return (ui.banking?.transactions || []).filter((transaction) => {
-      const date = String(transaction.booking_date || transaction.value_date || "");
-      return /^n26(?:\s|$)/i.test(String(transaction.provider_name || ""))
-        && Number(transaction.amount) < 0
-        && date.startsWith(period)
-        && !/PEND|PDNG|INFO|CANC|RJCT|REJECT|REVOK/i.test(String(transaction.status || ""))
-        && !isInternalN26Transfer(transaction)
-        && !assigned.has(String(transaction.external_id || ""))
-        && !alreadyCategorizedN26Expense(transaction, period)
-        // Bekannte Händler werden beim Laden automatisch übernommen. Sie dürfen
-        // in der Zwischenzeit weder als offen angezeigt noch in die Prognose
-        // eingerechnet werden.
-        && (includeKnownCategories || n26CategoryFor(transaction) === "Sonstiges");
-    });
-  }
-
-  async function adoptKnownN26Transactions() {
-    const candidates = unassignedN26TransactionsForMonth({ includeKnownCategories: true })
-      .filter((transaction) => n26CategoryFor(transaction) !== "Sonstiges");
-    if (!candidates.length) return 0;
-    const snapshot = structuredClone(data);
-    let adopted = 0;
-    for (const transaction of candidates) {
-      if (assignUnassignedN26Transaction(transaction, {
-        name: transaction.counterparty || transaction.remittance || "N26-Buchung",
-        category: n26CategoryFor(transaction),
-      })) adopted += 1;
-    }
-    if (!adopted) return 0;
-    try {
-      await saveN26Assignments();
-      return adopted;
-    } catch (error) {
-      data = snapshot;
-      throw error;
-    }
-  }
-
-  function unassignedN26Panel(transactions) {
-    if (transactions === null) return "";
-    const rows = transactions.map((transaction) => {
-      const externalId = String(transaction.external_id || "");
-      const date = String(transaction.booking_date || transaction.value_date || "");
-      const description = transaction.counterparty || transaction.remittance || "N26-Buchung";
-      return `<tr data-unassigned-n26-row="${escapeHtml(externalId)}"><td>${escapeHtml(shortDate(date))}</td><td><input class="cell-input" value="${escapeHtml(description)}" data-unassigned-n26-field="name" aria-label="Beschreibung" /></td><td><select class="cell-input is-plan category-select" data-unassigned-n26-field="category" aria-label="Kategorie">${data.categories.map((category) => `<option value="${escapeHtml(category)}"${category === n26CategoryFor(transaction) ? " selected" : ""}>${escapeHtml(category)}</option>`).join("")}</select></td><td class="number-cell">− ${money(Math.abs(Number(transaction.amount || 0)))}</td><td><button class="button button-soft" data-action="assign-unassigned-n26" data-transaction-id="${escapeHtml(externalId)}">Übernehmen</button></td></tr>`;
-    }).join("") || `<tr class="empty-row"><td colspan="5"><div class="empty-state"><strong>Keine offenen N26-Ausgaben gefunden.</strong></div></td></tr>`;
-    return `<section class="panel unassigned-n26-panel"><div class="panel-header"><div><h2 class="panel-title">Noch nicht zugeordnete N26-Buchungen</h2><p class="panel-copy">Kategorie auswählen; sie wird für denselben Händler künftig automatisch übernommen.</p></div><div class="button-row">${transactions.length ? `<button class="button" data-action="assign-all-unassigned-n26">Alle übernehmen</button>` : ""}<button class="button button-soft" data-action="close-unassigned-n26">Schließen</button></div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Betrag</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
 
   function reconciledN26MovementForCalendarMonth(periodKey) {
@@ -1162,6 +1304,26 @@
       },
       forecast: { income: forecast.income, expenses: forecast.expenses, balance: forecast.balance },
       categories: [...categoryTotals.values()].sort((left, right) => right.plan - left.plan),
+      loans: model.loans.map((item) => ({
+        name: item.name,
+        plan: Number(item.plan || 0),
+        actual: Number(item.actual || 0),
+        paid: Boolean(item.paymentDate) || item.status === "Bezahlt",
+        paymentDate: item.paymentDate || "",
+      })),
+      fixedCosts: model.fixed.map((item) => ({
+        name: item.name,
+        plan: Number(item.plan || 0),
+        actual: Number(item.actual || 0),
+        paid: Boolean(item.paymentDate) || item.status === "Bezahlt",
+        paymentDate: item.paymentDate || "",
+      })),
+      unclearExpenses: model.other.filter((item) => item.categorySource === "pending-ai"
+        || (!item.categorySource && String(item.category || "Sonstiges") === "Sonstiges")).map((item) => ({
+        date: item.date || "",
+        name: item.name,
+        amount: Number(item.actual ?? item.amount ?? 0),
+      })),
     };
   }
 
@@ -1178,9 +1340,6 @@
     const previousPeriod = periodAtOffset(Number(data.settings.planYear), ui.month, -1);
     const carryover = carryoverForMonth(selectedPeriod.year, selectedPeriod.month);
     const plannedClosingBalance = carryover === null ? summary.balancePlan : carryover + summary.balancePlan;
-    const openN26Transactions = ui.banking
-      ? unassignedN26TransactionsForMonth({ includeKnownCategories: false })
-      : null;
     const n26Accounts = Array.isArray(n26Budget?.accounts)
       ? n26Budget.accounts.filter((account) => Math.abs(Number(account.balance || 0)) >= 0.005)
       : [];
@@ -1192,14 +1351,13 @@
       ? `Nur für ${MONTHS[selectedPeriod.month]} ${selectedPeriod.year} gesetzt`
       : "Nur gebuchte Ist-Werte; Gehalt vom Monatsende wird im folgenden Budgetmonat gezählt.";
     const forecast = forecastForMonth(ui.month);
-    const hasOpenN26Transactions = Array.isArray(openN26Transactions) && openN26Transactions.length > 0;
-    const remainingForecastIncome = Math.max(0, Number(forecast.income || 0) - Number(summary.incomeActual || 0));
+    const remainingForecastIncome = Math.max(0, Number(forecast.expectedBankIncome || 0));
     const remainingFixedExpenses = sum(model.fixed.filter((item) => !item.paymentDate).map((item) => item.plan));
     const remainingLoanExpenses = sum(model.loans.filter((item) => !item.paymentDate).map((item) => item.plan));
-    const remainingOtherExpenses = Math.max(0, Number(forecast.estimatedOther || 0) - Number(summary.otherActual || 0));
+    const remainingOtherExpenses = Math.max(0, Number(forecast.remainingOther || 0));
     const remainingForecastExpenses = Math.round((remainingFixedExpenses + remainingLoanExpenses + remainingOtherExpenses) * 100) / 100;
     const forecastClosingBalance = n26Balance === null
-      ? (carryover === null ? forecast.balance : carryover + forecast.balance)
+      ? (carryover === null ? forecast.cashFlowBalance : carryover + forecast.cashFlowBalance)
       : Math.round((n26Balance + remainingForecastIncome - remainingForecastExpenses) * 100) / 100;
     const n26AccountLabel = n26Budget === null
       ? "N26-Salden werden geladen …"
@@ -1221,27 +1379,27 @@
     </div>`;
     const tiles = {
       income: `<article class="panel month-table-panel month-tile" data-month-tile="income">
-        ${tileHeader("income", "Einnahmen", "Regelmäßige Einnahmen bilden den Plan. Einmalige Einnahmen zählen standardmäßig nur im Ist.", '<div class="button-row"><button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button><button class="button button-soft" data-action="add-manual-income">+ Einnahme</button><button class="button button-cash" data-action="add-cash-income">+ Bargeld</button></div>', false)}
-        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Typ</th><th>Beschreibung</th><th>Konto</th><th>Eingang</th><th>Plan</th><th>Ist</th><th>Zahlung</th></tr></thead><tbody>${incomeRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="5">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.incomePlan)}</td><td class="number-cell" data-label="Ist">${summary.hasActual ? money(summary.incomeActual) : "–"}</td></tr></tfoot></table></div>
+        ${tileHeader("income", "Einnahmen", "Einnahmen und Zahlungseingänge dieses Monats.", '<div class="button-row"><button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button><button class="button button-soft" data-action="add-manual-income">+ Einnahme</button><button class="button button-cash" data-action="add-cash-income">+ Bargeld</button></div>', false)}
+        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Typ</th><th>Beschreibung</th><th>Konto</th><th>Betrag</th><th>Zahlung</th></tr></thead><tbody>${incomeRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="3">Gesamt</td><td class="number-cell" data-label="Betrag">${summary.hasActual ? money(summary.incomeActual) : "–"}</td><td aria-label="Zahlung"></td></tr></tfoot></table></div>
       </article>`,
       fixed: `<article class="panel month-table-panel month-tile" data-month-tile="fixed">
         ${tileHeader("fixed", "Laufende Fixkosten", "Nur tatsächlich in diesem Monat fällige Abbuchungen.", '<button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button>', false)}
         ${summary.fixedReservePlan > 0 ? `<div class="fixed-reserve-summary"><span>Monatliche Rücklagen – nicht als Ausgabe gerechnet</span><strong>${money(summary.fixedReservePlan)}</strong></div>` : ""}
         ${monthBulkToolbar("month-fixed", "expense")}
-        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-fixed", model.fixed.length)}</th><th>Kategorie</th><th>Posten</th><th>Konto</th><th>Fälligkeit</th><th>Plan</th><th>Ist</th><th>Status</th></tr></thead><tbody>${fixedRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="7">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.fixedPlan)}</td></tr></tfoot></table></div>
+        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-fixed", model.fixed.length)}</th><th>Kategorie</th><th>Posten</th><th>Konto</th><th>Fälligkeit</th><th>Plan</th><th>Betrag</th><th>Status</th></tr></thead><tbody>${fixedRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="7">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.fixedPlan)}</td></tr></tfoot></table></div>
       </article>`,
       loans: `<article class="panel month-table-panel month-tile" data-month-tile="loans">
         ${tileHeader("loans", "Kreditraten", "Automatisch mit den N26-Buchungen abgeglichene Monatsraten.", '<button class="button button-soft" data-action="sync-n26-fixed">↻ N26 abgleichen</button>')}
-        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Kredit</th><th>Abbuchung</th><th>Plan</th><th>Ist</th><th>Zahlung</th></tr></thead><tbody>${loanRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.loanPlan)}</td></tr></tfoot></table></div>
+        <div class="table-scroll month-table-scroll"><table class="data-table month-table"><thead><tr><th>Kredit</th><th>Abbuchung</th><th>Plan</th><th>Betrag</th><th>Zahlung</th></tr></thead><tbody>${loanRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.loanPlan)}</td></tr></tfoot></table></div>
       </article>`,
       other: `<article class="panel month-table-panel month-tile" data-month-tile="other">
-        ${tileHeader("other", "Weitere Ausgaben", "Neueste Ausgaben zuerst, weitere per Scrollen.", '<div class="expense-actions"><button class="button" data-action="scan-receipt">📷 Quittung</button><button class="button button-soft" data-action="add-manual-expense">+ Ausgabe</button><button class="button button-soft n26-expense-import" data-action="import-n26-expenses">↻ Durch N26 ersetzen</button></div>')}
+        ${tileHeader("other", "Weitere Ausgaben", "Neueste Ausgaben zuerst, weitere per Scrollen.", '<div class="expense-actions"><button class="button" data-action="scan-receipt">📷 Quittung</button><button class="button button-soft" data-action="add-manual-expense">+ Ausgabe</button></div>')}
         ${monthBulkToolbar("month-other", "expense")}
-        <div class="table-scroll month-table-scroll" tabindex="0" aria-label="Weitere Ausgaben, vertikal scrollbar"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-other", model.other.length)}</th><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Plan</th><th>Ist</th><th>Status</th></tr></thead><tbody>${otherRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="6">Gesamt</td><td class="number-cell" data-label="Plan">${money(summary.otherPlan)}</td></tr></tfoot></table></div>
+        <div class="table-scroll month-table-scroll" tabindex="0" aria-label="Weitere Ausgaben, vertikal scrollbar"><table class="data-table month-table"><thead><tr><th class="select-cell">${bulkHeader("month-other", model.other.length)}</th><th>Datum</th><th>Beschreibung</th><th>Kategorie</th><th>Betrag</th><th>Status</th></tr></thead><tbody>${otherRows(model)}</tbody><tfoot><tr class="total-row"><td colspan="4">Gesamt</td><td class="number-cell" data-label="Betrag">${money(summary.otherActual)}</td><td aria-label="Status"></td></tr></tfoot></table></div>
       </article>`,
       categories: `<article class="panel month-tile" data-month-tile="categories">
-        ${tileHeader("categories", "Kosten nach Kategorie", "Geplante Fixkosten und weitere Ausgaben dieses Monats.")}
-        <div class="panel-body"><div class="category-bar-list">${categoryBars([...model.fixed, ...model.other.filter((item) => !item.excludeFromPlan)])}</div></div>
+        ${tileHeader("categories", "Kosten nach Kategorie", "Geplante Fixkosten dieses Monats.")}
+        <div class="panel-body"><div class="category-bar-list">${categoryBars(model.fixed)}</div></div>
       </article>`,
       notes: `<article class="panel month-tile" data-month-tile="notes">
         ${tileHeader("notes", "Monatsnotizen", "Offene Punkte, Änderungen oder Erinnerungen.", "", false)}
@@ -1268,8 +1426,8 @@
         copy: "Reine Planrechnung. Sie zeigt nicht, wie viel Geld aktuell auf N26 verfügbar ist.",
         rows: [
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
-          { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)} · Einmalig ${money(summary.oneOffIncomePlan)}` },
-          { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(summary.otherPlan)}` },
+          { label: "Einnahmen geplant", value: money(summary.incomePlan), note: `Regelmäßig ${money(summary.recurringIncomePlan)}` },
+          { label: "Ausgaben geplant", value: `− ${money(summary.expensePlan)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)}` },
         ],
         totalLabel: carryover === null ? "Geplante Monatsveränderung" : "Geplanter Monatsendstand",
         totalValue: money(plannedClosingBalance),
@@ -1282,27 +1440,13 @@
         copy: n26Balance === null ? "Schätzt den Monatsendstand aus Planwerten." : "Rechnet vom aktuellen N26-Stand nur noch die offenen Planposten bis Monatsende weiter.",
         rows: [
           ...(carryover === null ? [] : [{ label: carryoverLabel, value: money(carryover), note: carryoverNote }]),
-          { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Plan ${money(summary.incomePlan)} · bereits erfasst ${money(summary.incomeActual)}` },
-          { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.comparisonMonthCount ? `Ø aus ${forecast.comparisonMonthCount} Vormonaten` : "Planwert, weil noch keine Vergleichsmonate vorhanden sind" },
+          { label: "Einnahmen prognostiziert", value: money(forecast.income), note: `Nur ${MONTHS[ui.month]}: bereits erfasst ${money(summary.incomeActual)} · noch offen ${money(forecast.openCurrentIncome)}` },
+          { label: "Weitere Ausgaben geschätzt", value: `− ${money(forecast.estimatedOther)}`, note: forecast.timeAdjusted ? `Bereits gebucht plus zeitanteiliger Rest für ${forecast.remainingDays} verbleibende Tage; Fixkosten und Kredite ausgeschlossen` : forecast.comparisonMonthCount ? `Ø aus ${forecast.comparisonMonthCount} Vormonaten; Fixkosten und Kredite ausgeschlossen` : "Planwert; Fixkosten und Kredite werden getrennt gerechnet" },
           { label: "Gesamtausgaben prognostiziert", value: `− ${money(forecast.expenses)}`, note: `Fix ${money(summary.fixedPlan)} · Kredite ${money(summary.loanPlan)} · Weitere ${money(forecast.estimatedOther)}` },
           ...(remainingFixedExpenses > 0 ? [{ label: "Noch offene Fixkosten", value: `− ${money(remainingFixedExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
           ...(remainingLoanExpenses > 0 ? [{ label: "Noch offene Kreditraten", value: `− ${money(remainingLoanExpenses)}`, note: "Bis Monatsende noch nicht als bezahlt erfasst." }] : []),
-          ...(remainingOtherExpenses > 0 ? [{ label: "Noch erwartete weitere Ausgaben", value: `− ${money(remainingOtherExpenses)}`, note: "Schätzung abzüglich bereits erfasster weiterer Ausgaben." }] : []),
-          ...(hasOpenN26Transactions ? [{
-            label: "N26-Abgleich offen",
-            value: `${openN26Transactions.length} ${openN26Transactions.length === 1 ? "Buchung" : "Buchungen"}`,
-            note: "Diese Buchungen kannst du hier direkt kategorisieren und übernehmen.",
-            action: "show-unassigned-n26",
-            actionLabel: "Buchungen anzeigen",
-            actionTone: "alert",
-          }] : [{
-            label: "N26-Abgleich",
-            value: "Erledigt",
-            note: "Keine offenen N26-Buchungen in diesem Monat.",
-            action: "show-unassigned-n26",
-            actionLabel: "Buchungen anzeigen",
-            actionTone: "success",
-          }]),
+          ...(remainingOtherExpenses > 0 ? [{ label: "Noch erwartete weitere Ausgaben", value: `− ${money(remainingOtherExpenses)}`, note: forecast.timeAdjusted ? `Zeitanteilige Restschätzung für ${forecast.remainingDays} verbleibende Tage; offene Planposten werden vollständig berücksichtigt.` : "Schätzung abzüglich bereits erfasster weiterer Ausgaben." }] : []),
+          { label: "N26-KI-Zuordnung", value: "Automatisch", note: "Neue N26-Buchungen werden im Hintergrund mit Stammdaten abgeglichen und durch die konfigurierte KI kategorisiert." },
         ],
         totalLabel: "Voraussichtlicher N26-Stand",
         totalValue: money(forecastClosingBalance),
@@ -1329,8 +1473,20 @@
         totalNote: n26PeriodAvailable ? "Inklusive aller N26-Unterkonten" : "N26 inklusive Unterkonten",
       })}
     </section>
-    ${ui.ollamaAnalysis?.period === selectedPeriod.key ? `<section class="panel local-ai-analysis" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">Lokale KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(ui.ollamaAnalysis.model || "Ollama")} aus aggregierten Monatswerten. Es werden keine Daten geändert.</p></div><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div><div class="panel-body">${ui.ollamaAnalysis.loading ? "<p>Analyse wird lokal erstellt …</p>" : `<div class="ai-analysis-result">${escapeHtml(ui.ollamaAnalysis.analysis || ui.ollamaAnalysis.error || "Keine Analyse verfügbar.").replaceAll("\n", "<br>")}</div>`}</div></section>` : ""}
-    ${unassignedN26Panel(ui.unassignedN26Transactions)}
+    ${(() => {
+      const savedAnalysis = data.aiAnalyses?.[selectedPeriod.key];
+      const analysis = ui.ollamaAnalysis?.period === selectedPeriod.key ? ui.ollamaAnalysis : savedAnalysis;
+      if (!analysis || (ui.closedAiAnalysisPeriod === selectedPeriod.key && ui.ollamaAnalysis?.period !== selectedPeriod.key)) return "";
+      const actions = analysis.loading ? "" : ui.ollamaAnalysisEditing
+        ? '<div class="button-row"><button class="button" data-action="save-ollama-analysis">Änderungen speichern</button><button class="button button-soft" data-action="cancel-edit-ollama-analysis">Abbrechen</button></div>'
+        : '<div class="button-row"><button class="button button-soft" data-action="edit-ollama-analysis">Fazit & Auffälligkeiten bearbeiten</button><button class="button button-soft" data-action="close-ollama-analysis">Schließen</button></div>';
+      const content = analysis.loading
+        ? '<p class="ai-analysis-loading">Analyse wird lokal erstellt …</p>'
+        : ui.ollamaAnalysisEditing
+          ? renderStructuredAiEditor(analysis)
+          : `<div class="ai-analysis-result">${renderStructuredAiAnalysis(analysis)}</div>`;
+      return `<section class="panel local-ai-analysis" aria-live="polite"><div class="panel-header"><div><h2 class="panel-title">KI-Analyse</h2><p class="panel-copy">Erstellt von ${escapeHtml(analysis.model || "KI")} aus geprüften Monatswerten. Bestätigte Zahlungen gelten als erledigt; nur Unklarheiten werden hervorgehoben.</p></div>${actions}</div><div class="panel-body">${content}</div></section>`;
+    })()}
     <section class="month-grid-layout">${tileMarkup}</section>`;
   }
 
@@ -1342,7 +1498,7 @@
   function incomeScheduleEditor(item) {
     const changes = (item.amountSchedule || []).map((change, index) => `<div class="income-rate-row">
       <label><span>Ab Budgetmonat</span><input class="cell-input is-plan" type="month" min="2020-01" max="2100-12" value="${escapeHtml(change.from)}" data-income-rate-id="${escapeHtml(item.id)}" data-income-rate-index="${index}" data-income-rate-field="from" /></label>
-      <label><span>Betrag</span><input class="cell-input is-plan" type="number" step="0.01" inputmode="decimal" value="${escapeHtml(change.amount)}" data-income-rate-id="${escapeHtml(item.id)}" data-income-rate-index="${index}" data-income-rate-field="amount" data-type="number" /></label>
+      <label><span>Betrag</span>${currencyInput(`<input class="cell-input is-plan" type="number" step="0.01" inputmode="decimal" value="${escapeHtml(change.amount)}" data-income-rate-id="${escapeHtml(item.id)}" data-income-rate-index="${index}" data-income-rate-field="amount" data-type="number" />`)}</label>
       <button class="icon-button" data-action="delete-income-rate" data-id="${escapeHtml(item.id)}" data-rate-index="${index}" title="Betragsänderung löschen" aria-label="Betragsänderung löschen">×</button>
     </div>`).join("");
     return `<tr class="income-schedule-table-row"><td></td><td colspan="9"><div class="income-schedule-editor">
@@ -1362,7 +1518,7 @@
       { value: "yearly", label: "Jährlich" },
     ];
     const fixedRowsHtml = data.fixedCosts.map((item) => `<tr><td class="select-cell">${bulkCheckbox("master-fixedCosts", item.id, item.name)}</td><td>${categorySelect(item.category, `data-master-collection="fixedCosts" data-master-id="${escapeHtml(item.id)}" data-field="category"`)}</td><td>${masterInput("fixedCosts", item, "name", "text", "wide-input")}</td><td>${masterInput("fixedCosts", item, "account")}</td><td>${masterSelect("fixedCosts", item, "frequency", fixedFrequencyOptions)}</td><td>${masterInput("fixedCosts", item, "firstDue", "month")}</td><td>${masterInput("fixedCosts", item, "amount", "number")}</td><td>${masterInput("fixedCosts", item, "bankMatch", "text", "wide-input")}</td><td>${masterInput("fixedCosts", item, "note", "text", "wide-input")}</td><td>${deleteButton("fixedCosts", item.id)}</td></tr>`).join("");
-    const loanRowsHtml = data.loans.map((item) => `<tr><td class="select-cell">${bulkCheckbox("master-loans", item.id, item.name)}</td><td>${masterInput("loans", item, "name", "text", "wide-input")}</td><td>${masterInput("loans", item, "account")}</td><td>${masterInput("loans", item, "due")}</td><td>${masterInput("loans", item, "amount", "number")}</td><td>${masterInput("loans", item, "balance", "number")}</td><td>${masterInput("loans", item, "bankMatch", "text", "wide-input")}</td><td>${masterInput("loans", item, "note", "text", "wide-input")}</td><td>${deleteButton("loans", item.id)}</td></tr>`).join("");
+    const loanRowsHtml = data.loans.map((item) => `<tr><td class="select-cell">${bulkCheckbox("master-loans", item.id, item.name)}</td><td>${masterInput("loans", item, "name", "text", "wide-input")}</td><td>${masterInput("loans", item, "account")}</td><td>${masterInput("loans", item, "due")}</td><td>${masterInput("loans", item, "amount", "number")}</td><td>${masterInput("loans", item, "balance", "number")}</td><td>${masterInput("loans", item, "mandateReference", "text", "wide-input")}</td><td>${masterInput("loans", item, "bankMatch", "text", "wide-input")}</td><td>${masterInput("loans", item, "note", "text", "wide-input")}</td><td>${deleteButton("loans", item.id)}</td></tr>`).join("");
     const accountRows = data.accounts.map((item) => `<tr><td class="select-cell">${bulkCheckbox("master-accounts", item.id, item.name)}</td><td>${masterInput("accounts", item, "name")}</td><td>${escapeHtml(item.bankingProvider || "Manuell")}</td><td><span class="muted-cell">${escapeHtml(item.bankingDisplayName || "–")}</span></td><td>${masterInput("accounts", item, "iban", "text", "wide-input")}</td><td><span class="muted-cell">${escapeHtml(item.bankingType || "–")}</span></td><td class="number-cell">${item.bankingBalance === null || item.bankingBalance === undefined ? "–" : money(item.bankingBalance)}</td><td>${masterInput("accounts", item, "usage", "text", "wide-input")}</td><td>${deleteButton("accounts", item.id)}</td></tr>`).join("");
     const categoryRows = data.categories.map((category, index) => `<tr><td><input class="cell-input is-plan wide-input" value="${escapeHtml(category)}" data-category-index="${index}" aria-label="Kategorie ${escapeHtml(category)}" /></td><td><button class="icon-button" data-action="delete-category" data-category-index="${index}" title="Kategorie löschen" aria-label="Kategorie ${escapeHtml(category)} löschen">×</button></td></tr>`).join("");
 
@@ -1381,14 +1537,14 @@
         <label class="field-label">Server-Adresse<input class="field-input" value="${escapeHtml(data.settings.serverAddress)}" data-setting="serverAddress" /></label>
         <label class="field-label">Dashboard-Port<input class="field-input" type="number" value="${data.settings.serverPort}" data-setting="serverPort" data-type="number" /></label>
         <label class="field-label">Startmonat Übertrag<input class="field-input" type="month" min="2020-01" max="2100-12" value="${escapeHtml(data.settings.carryoverBaseline.period)}" data-carryover-field="period" /></label>
-        <label class="field-label">Startübertrag<input class="field-input" type="number" step="0.01" inputmode="decimal" value="${escapeHtml(data.settings.carryoverBaseline.amount)}" data-carryover-field="amount" data-type="number" /></label>
+        <label class="field-label">Startübertrag${currencyInput(`<input class="field-input" type="number" step="0.01" inputmode="decimal" value="${escapeHtml(data.settings.carryoverBaseline.amount)}" data-carryover-field="amount" data-type="number" />`)}</label>
       </div><div class="notice" style="margin-top:14px">Tipp: Aktiviere die Auswahlkästchen in einer Tabelle, um mehrere Zeilen gemeinsam zu bearbeiten.</div></div></section>
       <details class="master-section" data-master-section="categories"${sectionOpen("categories")}><summary>Kategorien<span>${data.categories.length}</span></summary><div class="master-section-body"><p class="panel-copy" style="margin:0 0 14px">Diese Kategorien stehen in den Monatsausgaben als Dropdown zur Verfügung.</p><div class="table-scroll"><table class="data-table master-table category-master-table"><thead><tr><th>Kategorie</th><th></th></tr></thead><tbody>${categoryRows}</tbody></table></div><div class="button-row" style="margin-top:14px"><button class="button button-soft" data-action="add-category">+ Kategorie</button></div></div></details>
       ${section("Konten", "accounts", ["Konto", "Anbieter", "Bankbezeichnung", "IBAN", "Kontotyp", "Saldo", "Verwendung"], accountRows, "Konto", data.accounts.length)}
       ${section("Regelmäßige Einnahmen", "recurringIncome", ["Typ", "Beschreibung", "Konto", "Rhythmus", "Verfügbar", "Grundbetrag", "N26-Buchungstext", "Hinweis"], recurringRows, "Einnahme", data.recurringIncome.length)}
       ${missingFixedDueCount ? `<div class="notice is-warning"><strong>${missingFixedDueCount} nicht-monatliche Fixkosten ohne erste Abbuchung.</strong> Bitte den tatsächlichen Fälligkeitsmonat ergänzen; bis dahin werden diese Posten in keiner Monatsausgabe berücksichtigt.</div>` : ""}
       ${section("Laufende Fixkosten", "fixedCosts", ["Kategorie", "Posten", "Konto", "Intervall", "Erste Abbuchung", "Betrag je Abbuchung", "N26-Buchungstext", "Hinweis"], fixedRowsHtml, "Fixkostenposten", data.fixedCosts.length)}
-      ${section("Monatliche Kreditraten", "loans", ["Kredit", "Konto", "Abbuchung", "Planrate", "Gesamtbetrag", "N26-Buchungstext", "Hinweis"], loanRowsHtml, "Kreditrate", data.loans.length)}
+      ${section("Monatliche Kreditraten", "loans", ["Kredit", "Konto", "Abbuchung", "Planrate", "Gesamtbetrag", "SEPA-Mandatsreferenz", "N26-Buchungstext", "Hinweis"], loanRowsHtml, "Kreditrate", data.loans.length)}
     </div>`;
   }
 
@@ -1426,7 +1582,7 @@
         <div class="receipt-fields">
           <label class="field-label receipt-merchant">Händler<input class="field-input" type="text" maxlength="80" value="${escapeHtml(ui.receiptDraft.merchant || "")}" placeholder="z. B. Kaufland" data-receipt-field="merchant" /></label>
           <label class="field-label">Datum<input class="field-input" type="date" value="${escapeHtml(ui.receiptDraft.date || "")}" data-receipt-field="date" /></label>
-          <label class="field-label">Betrag<input class="field-input" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(ui.receiptDraft.amount ?? "")}" data-receipt-field="amount" /></label>
+          <label class="field-label">Betrag${currencyInput(`<input class="field-input" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(ui.receiptDraft.amount ?? "")}" data-receipt-field="amount" />`)}</label>
         </div>
         <div class="confirm-actions">
           <button class="button" data-action="cancel-receipt">Abbrechen</button>
@@ -1508,6 +1664,11 @@
     return match ? { year: match[1], month: match[2] } : null;
   }
 
+  function bankingTransactionDateValue(transaction) {
+    const value = String(transaction.booking_date || transaction.value_date || "");
+    return /^20\d{2}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : "";
+  }
+
   function bankingPeriods(transactions) {
     const byYear = new Map();
     for (const transaction of transactions) {
@@ -1517,18 +1678,104 @@
       byYear.get(period.year).add(period.month);
     }
     const years = [...byYear.keys()].sort((left, right) => Number(right) - Number(left));
-    const currentYear = String(today.getFullYear());
-    if (!years.includes(ui.bankingTransactionYear)) {
-      ui.bankingTransactionYear = years.includes(currentYear) ? currentYear : years[0] || "";
-    }
-    const months = [...(byYear.get(ui.bankingTransactionYear) || [])].sort((left, right) => Number(right) - Number(left));
+    return { years, byYear };
+  }
+
+  function bankingSearchText(value) {
+    return String(value || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase("de-DE")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function initializeBankingTransactionFilters(transactions) {
+    if (ui.bankingTransactionFiltersInitialized) return;
+    ui.bankingTransactionFiltersInitialized = true;
+    const periods = bankingPeriods(transactions);
+    const year = periods.years.includes(String(today.getFullYear())) ? String(today.getFullYear()) : periods.years[0];
+    const availableMonths = [...new Set(transactions
+      .map((transaction) => bankingTransactionPeriod(transaction))
+      .filter((period) => period?.year === year)
+      .map((period) => period.month))]
+      .sort((left, right) => Number(right) - Number(left));
     const currentMonth = pad(today.getMonth() + 1);
-    if (!months.includes(ui.bankingTransactionMonth)) {
-      ui.bankingTransactionMonth = ui.bankingTransactionYear === currentYear && months.includes(currentMonth)
-        ? currentMonth
-        : months[0] || "";
+    const month = year === String(today.getFullYear()) && availableMonths.includes(currentMonth)
+      ? currentMonth
+      : availableMonths[0];
+    if (!year || !month) return;
+    ui.bankingTransactionDateFrom = `${year}-${month}-01`;
+    ui.bankingTransactionDateTo = `${year}-${month}-${pad(new Date(Number(year), Number(month), 0).getDate())}`;
+  }
+
+  function filteredBankingTransactions(transactions) {
+    const query = bankingSearchText(ui.bankingTransactionSearch);
+    return transactions.filter((transaction) => {
+      const amount = Number(transaction.amount);
+      if (ui.bankingTransactionDirection === "income" && !(amount > 0)) return false;
+      if (ui.bankingTransactionDirection === "expense" && !(amount < 0)) return false;
+      const date = bankingTransactionDateValue(transaction);
+      if (ui.bankingTransactionDateFrom && (!date || date < ui.bankingTransactionDateFrom)) return false;
+      if (ui.bankingTransactionDateTo && (!date || date > ui.bankingTransactionDateTo)) return false;
+      if (!query) return true;
+      const searchable = bankingSearchText([
+        date,
+        transaction.account_name,
+        transaction.provider_name,
+        transaction.counterparty,
+        transaction.remittance,
+        transaction.amount,
+        money(transaction.amount),
+      ].join(" "));
+      return searchable.includes(query);
+    });
+  }
+
+  function bankingTransactionRows(transactions) {
+    return transactions.map((transaction) => `<tr>
+      <td data-label="Datum">${escapeHtml(transaction.booking_date || transaction.value_date || "–")}</td>
+      <td data-label="Konto"><strong>${escapeHtml(transaction.account_name || transaction.provider_name)}</strong><span class="table-subline">${escapeHtml(transaction.provider_name)}</span></td>
+      <td data-label="Gegenpartei">${escapeHtml(transaction.counterparty || "–")}</td>
+      <td data-label="Verwendungszweck">${escapeHtml(transaction.remittance || "–")}</td>
+      <td class="number-cell ${Number(transaction.amount) >= 0 ? "positive-value" : ""}" data-label="Betrag">${money(transaction.amount)}</td>
+    </tr>`).join("") || '<tr class="empty-row"><td colspan="5"><div class="empty-state compact"><strong>Keine Umsätze entsprechen den Filtern.</strong></div></td></tr>';
+  }
+
+  function refreshBankingTransactionResults() {
+    const transactions = ui.banking?.transactions || [];
+    const filtered = filteredBankingTransactions(transactions);
+    const rows = root.querySelector("[data-banking-transaction-rows]");
+    const summary = root.querySelector("[data-banking-transaction-summary]");
+    const download = root.querySelector('[data-action="download-banking-transactions-excel"]');
+    if (rows) rows.innerHTML = bankingTransactionRows(filtered);
+    if (summary) summary.textContent = `${filtered.length} von ${transactions.length} gespeicherten Buchungen entsprechen den Filtern.`;
+    if (download) download.disabled = filtered.length === 0;
+  }
+
+  function downloadFilteredBankingTransactionsExcel() {
+    const transactions = filteredBankingTransactions(ui.banking?.transactions || []);
+    if (!transactions.length) {
+      showToast("Für die aktuellen Filter sind keine Umsätze vorhanden.");
+      return;
     }
-    return { years, months };
+    const exporter = globalThis.HaushaltsplanXlsx;
+    if (!exporter?.buildTransactionWorkbook) {
+      showToast("Der Excel-Export konnte nicht geladen werden.");
+      return;
+    }
+    const bytes = exporter.buildTransactionWorkbook(transactions);
+    const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const link = document.createElement("a");
+    const from = ui.bankingTransactionDateFrom || bankingTransactionDateValue(transactions.at(-1)) || "alle";
+    const to = ui.bankingTransactionDateTo || bankingTransactionDateValue(transactions[0]) || "alle";
+    link.href = URL.createObjectURL(blob);
+    link.download = `umsaetze-${from}-bis-${to}.xlsx`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(link.href);
+    showToast(`${transactions.length} gefilterte Umsätze wurden als Excel-Datei exportiert.`);
   }
 
   function renderBanking() {
@@ -1537,11 +1784,8 @@
     const accounts = banking.accounts || [];
     const sessions = banking.sessions || [];
     const transactions = banking.transactions || [];
-    const periods = bankingPeriods(transactions);
-    const filteredTransactions = transactions.filter((transaction) => {
-      const period = bankingTransactionPeriod(transaction);
-      return period?.year === ui.bankingTransactionYear && period?.month === ui.bankingTransactionMonth;
-    });
+    initializeBankingTransactionFilters(transactions);
+    const filteredTransactions = filteredBankingTransactions(transactions);
     const configured = banking.configured;
     const providerCountry = ui.bankingProviderCountry || banking.country || "DE";
     const providerCountryOptions = [
@@ -1561,13 +1805,7 @@
       <span>${escapeHtml(account.iban_masked || account.cash_account_type || "Kontoinformation")}</span>
       <small>Stand: ${bankingDate(account.last_sync_at)}</small>
     </article>`).join("") || '<div class="empty-state compact"><strong>Noch keine Konten geladen.</strong></div>';
-    const transactionRows = filteredTransactions.map((transaction) => `<tr>
-      <td data-label="Datum">${escapeHtml(transaction.booking_date || transaction.value_date || "–")}</td>
-      <td data-label="Konto"><strong>${escapeHtml(transaction.account_name || transaction.provider_name)}</strong><span class="table-subline">${escapeHtml(transaction.provider_name)}</span></td>
-      <td data-label="Gegenpartei">${escapeHtml(transaction.counterparty || "–")}</td>
-      <td data-label="Verwendungszweck">${escapeHtml(transaction.remittance || "–")}</td>
-      <td class="number-cell ${Number(transaction.amount) >= 0 ? "positive-value" : ""}" data-label="Betrag">${money(transaction.amount)}</td>
-    </tr>`).join("") || '<tr class="empty-row"><td colspan="5"><div class="empty-state compact"><strong>Noch keine Umsätze vorhanden.</strong></div></td></tr>';
+    const transactionRows = bankingTransactionRows(filteredTransactions);
     return `${pageHeader(
       "Kostenloses Open Banking",
       "Bankkonten",
@@ -1586,10 +1824,15 @@
       </div></article>
     </section>
     <section><div class="panel-header standalone-heading"><div><h2 class="panel-title">Konten</h2><p class="panel-copy">Aktuelle Salden der verbundenen Konten.</p></div></div><div class="bank-account-grid">${accountCards}</div></section>
-    <section class="panel"><div class="panel-header transaction-panel-header"><div><h2 class="panel-title">Neueste Umsätze</h2><p class="panel-copy">${filteredTransactions.length} von ${transactions.length} gespeicherten Buchungen im ausgewählten Zeitraum.</p></div><div class="transaction-period-filter">
-      <label><span>Jahr</span><select class="field-select" data-banking-transaction-year${periods.years.length ? "" : " disabled"}>${periods.years.map((year) => `<option value="${year}"${year === ui.bankingTransactionYear ? " selected" : ""}>${year}</option>`).join("") || '<option value="">–</option>'}</select></label>
-      <label><span>Monat</span><select class="field-select" data-banking-transaction-month${periods.months.length ? "" : " disabled"}>${periods.months.map((month) => `<option value="${month}"${month === ui.bankingTransactionMonth ? " selected" : ""}>${MONTHS[Number(month) - 1]}</option>`).join("") || '<option value="">–</option>'}</select></label>
-    </div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Konto</th><th>Gegenpartei</th><th>Verwendungszweck</th><th>Betrag</th></tr></thead><tbody>${transactionRows}</tbody></table></div></section>
+    <section class="panel"><div class="panel-header transaction-panel-header"><div><h2 class="panel-title">Neueste Umsätze</h2><p class="panel-copy" data-banking-transaction-summary>${filteredTransactions.length} von ${transactions.length} gespeicherten Buchungen entsprechen den Filtern.</p></div><button class="button button-primary" data-action="download-banking-transactions-excel"${filteredTransactions.length ? "" : " disabled"}>Excel herunterladen</button></div>
+      <div class="transaction-filter-bar">
+        <label class="transaction-search-field"><span>Suche</span><input class="field-input" type="search" value="${escapeHtml(ui.bankingTransactionSearch)}" placeholder="Gegenpartei, Verwendungszweck, Konto oder Betrag" data-banking-transaction-search /></label>
+        <label><span>Art</span><select class="field-select" data-banking-transaction-direction><option value="all"${ui.bankingTransactionDirection === "all" ? " selected" : ""}>Alle Umsätze</option><option value="income"${ui.bankingTransactionDirection === "income" ? " selected" : ""}>Geldeingänge</option><option value="expense"${ui.bankingTransactionDirection === "expense" ? " selected" : ""}>Geldausgänge</option></select></label>
+        <label><span>Von</span><input class="field-input" type="date" value="${escapeHtml(ui.bankingTransactionDateFrom)}" data-banking-transaction-date-from /></label>
+        <label><span>Bis</span><input class="field-input" type="date" value="${escapeHtml(ui.bankingTransactionDateTo)}" data-banking-transaction-date-to /></label>
+        <button class="button button-soft transaction-filter-reset" data-action="reset-banking-transaction-filters">Zurücksetzen</button>
+      </div>
+      <div class="table-scroll"><table class="data-table"><thead><tr><th>Datum</th><th>Konto</th><th>Gegenpartei</th><th>Verwendungszweck</th><th>Betrag</th></tr></thead><tbody data-banking-transaction-rows>${transactionRows}</tbody></table></div></section>
     </div>`;
   }
 
@@ -1604,7 +1847,7 @@
       <td data-label="Rechnungssteller"><input class="cell-input is-plan wide-input" value="${escapeHtml(invoice.merchant || "")}" data-invoice-field="merchant" /></td>
       <td data-label="Rechnungsdatum"><input class="cell-input is-plan" type="date" value="${escapeHtml(invoiceDateValue(invoice.invoice_date))}" data-invoice-field="invoiceDate" /></td>
       <td data-label="Fällig"><input class="cell-input" type="date" value="${escapeHtml(invoiceDateValue(invoice.due_date))}" data-invoice-field="dueDate" /></td>
-      <td data-label="Betrag"><input class="cell-input is-plan" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(invoice.amount ?? "")}" data-invoice-field="amount" /></td>
+      <td data-label="Betrag">${currencyInput(`<input class="cell-input is-plan" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(invoice.amount ?? "")}" data-invoice-field="amount" />`)}</td>
       <td data-label="Kategorie"><select class="cell-select is-plan" data-invoice-field="category">${data.categories.map((category) => `<option value="${escapeHtml(category)}"${category === invoice.category ? " selected" : ""}>${escapeHtml(category)}</option>`).join("")}</select></td>
       <td data-label="Rechnungsnummer"><input class="cell-input" value="${escapeHtml(invoice.invoice_number || "")}" data-invoice-field="invoiceNumber" /></td>
       <td class="invoice-source" data-label="Quelle"><strong>${escapeHtml(invoice.subject || invoice.filename || "Gmail")}</strong><span>${escapeHtml(invoice.sender || "")}</span></td>
@@ -1701,23 +1944,52 @@
     if (!status?.runtimeConfig) return pageHeader("Systemverwaltung", "Administration", status?.error || "Administration wird geladen.", "");
     const row = (label, value) => `<div class="admin-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
     const testResult = (name) => ui.adminTests[name] ? `<p class="panel-copy" style="margin:12px 0 0">${escapeHtml(ui.adminTests[name])}</p>` : "";
+    const automationEntries = Array.isArray(status.automation?.entries) ? status.automation.entries : [];
+    const automationRuntime = status.automation?.runtime || {};
+    const automationStatus = automationRuntime.running ? "Läuft gerade"
+      : automationRuntime.lastError ? `Fehler: ${automationRuntime.lastError}`
+        : automationRuntime.lastRunAt ? `Letzter Lauf: ${bankingDate(automationRuntime.lastRunAt)}` : "Noch nicht ausgeführt";
+    const automationRows = automationEntries.length ? automationEntries.slice(0, 80).map((entry) => {
+      const confidence = Number.isFinite(Number(entry.confidence)) ? ` · ${Math.round(Number(entry.confidence) * 100)} % sicher` : "";
+      const amount = Number.isFinite(Number(entry.amount)) ? ` · ${money(entry.amount)}` : "";
+      return `<div class="ai-change-row"><div><strong>${escapeHtml(entry.title || "Automatische Änderung")}</strong><span>${escapeHtml(entry.month || "Ohne Monat")}${escapeHtml(amount)}${escapeHtml(confidence)}</span></div><p>${escapeHtml(entry.detail || "")}</p><time>${escapeHtml(entry.recordedAt ? bankingDate(entry.recordedAt) : "–")}</time></div>`;
+    }).join("") : '<p class="panel-copy">Noch keine automatischen Änderungen protokolliert.</p>';
+    const settingInput = (entry) => {
+      if (entry.type === "boolean") return `<label class="field-label checkbox-label"><input type="checkbox" data-admin-setting="${escapeHtml(entry.key)}"${String(entry.value) === "true" ? " checked" : ""} /> ${escapeHtml(entry.label)}</label>`;
+      if (entry.type === "select") return `<label class="field-label">${escapeHtml(entry.label)}<select class="field-input" data-admin-setting="${escapeHtml(entry.key)}">${entry.options.map((option) => `<option value="${escapeHtml(option)}"${option === entry.value ? " selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select></label>`;
+      const inputType = entry.type === "number" ? "number" : entry.type === "date" ? "date" : entry.type === "url" ? "url" : "text";
+      return `<label class="field-label">${escapeHtml(entry.label)}<input class="field-input" type="${inputType}" data-admin-setting="${escapeHtml(entry.key)}" value="${escapeHtml(entry.value)}" /></label>`;
+    };
+    const settingsByGroup = (status.settings || []).reduce((groups, entry) => {
+      const group = entry.group || "Weitere";
+      (groups[group] ||= []).push(entry);
+      return groups;
+    }, {});
+    const settingsPanels = Object.entries(settingsByGroup).map(([group, entries]) => `<section class="admin-setting-group"><h3>${escapeHtml(group)}</h3><div class="field-grid">${entries.map(settingInput).join("")}</div></section>`).join("");
+    const ai = status.runtimeConfig;
     return `${pageHeader("Systemverwaltung", "Administration", "Sensible Werte werden nur als Status angezeigt und nie im Browser übertragen.", "")}
       <section class="admin-grid">
-        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Lokale KI</h2><p class="panel-copy">Diese nicht geheimen Werte liegen in PostgreSQL und gelten sofort.</p></div></div><div class="panel-body"><div class="field-grid">
-          <label class="field-label">Ollama-Adresse<input class="field-input" data-admin-field="ollamaBaseUrl" value="${escapeHtml(status.runtimeConfig.baseUrl)}" /></label>
-          <label class="field-label">Modell<input class="field-input" data-admin-field="ollamaModel" value="${escapeHtml(status.runtimeConfig.model)}" /></label>
-          <label class="field-label checkbox-label"><input type="checkbox" data-admin-field="ollamaEnabled"${status.runtimeConfig.enabled ? " checked" : ""} /> Lokale KI aktivieren</label>
+        <article class="panel admin-wide"><div class="panel-header"><div><h2 class="panel-title">KI-Anbieter</h2><p class="panel-copy">ChatGPT und Ollama können gemeinsam betrieben werden. „Automatisch“ nutzt ChatGPT zuerst und fällt bei Bedarf auf Ollama zurück.</p></div></div><div class="panel-body"><div class="field-grid">
+          <label class="field-label">Bevorzugter Anbieter<select class="field-input" data-admin-field="aiProvider"><option value="auto"${ai.provider === "auto" ? " selected" : ""}>Automatisch</option><option value="openai"${ai.provider === "openai" ? " selected" : ""}>ChatGPT</option><option value="ollama"${ai.provider === "ollama" ? " selected" : ""}>Ollama lokal</option></select></label>
+          <label class="field-label">OpenAI-Modell<input class="field-input" data-admin-field="openaiModel" value="${escapeHtml(ai.openai.model)}" /></label>
+          <label class="field-label checkbox-label"><input type="checkbox" data-admin-field="openaiEnabled"${ai.openai.enabled ? " checked" : ""} /> ChatGPT aktivieren</label>
+          <label class="field-label">Ollama-Adresse<input class="field-input" data-admin-field="ollamaBaseUrl" value="${escapeHtml(ai.ollama.baseUrl)}" /></label>
+          <label class="field-label">Ollama-Modell<input class="field-input" data-admin-field="ollamaModel" value="${escapeHtml(ai.ollama.model)}" /></label>
+          <label class="field-label checkbox-label"><input type="checkbox" data-admin-field="ollamaEnabled"${ai.ollama.enabled ? " checked" : ""} /> Ollama aktivieren</label>
         </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-runtime">KI-Konfiguration speichern</button></div></div></article>
+        <article class="panel admin-wide"><div class="panel-header"><div><h2 class="panel-title">KI-Automatik – Änderungen je Monat</h2><p class="panel-copy">${escapeHtml(automationStatus)} · Automatische Wiederholung alle ${escapeHtml(status.automationIntervalMinutes || 15)} Minuten.</p></div><button class="button button-soft" data-action="run-admin-automation">Jetzt prüfen</button></div><div class="panel-body ai-change-list">${automationRows}</div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Zugangsdaten ändern</h2><p class="panel-copy">Neue Werte ersetzen die jeweilige Secret-Datei. Der bisherige Wert wird nie angezeigt.</p></div></div><div class="panel-body"><div class="field-grid">
           <label class="field-label">Neues Admin-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="dashboardPassword" placeholder="Leer lassen, um es nicht zu ändern" /></label>
+          <label class="field-label">OpenAI-API-Schlüssel<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="openaiApiKey" placeholder="sk-… · wird niemals angezeigt" /></label>
+          <label class="field-label">PostgreSQL-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="pgPassword" placeholder="Nur bei Änderung eintragen" /></label>
           <label class="field-label">Gmail-App-Passwort<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="gmailAppPassword" placeholder="Nur bei Änderung eintragen" /></label>
           <label class="field-label">Enable-Banking-Anwendungs-ID<input class="field-input" type="password" autocomplete="new-password" data-admin-secret="enableBankingApplicationId" placeholder="Nur bei Änderung eintragen" /></label>
-        </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-secrets">Geänderte Zugangsdaten speichern</button></div><p class="panel-copy" style="margin-top:12px">Für die Übernahme ist anschließend ein Neustart erforderlich. GitHub-Tokens bleiben bewusst außerhalb des Containers.</p></div></article>
+        </div><div class="button-row" style="margin-top:14px"><button class="button button-primary" data-action="save-admin-secrets">Geänderte Zugangsdaten speichern</button></div><p class="panel-copy" style="margin-top:12px">OpenAI-Schlüssel und Admin-Passwort gelten sofort. Änderungen an Datenbank, Gmail oder Banking werden nach einem Neustart aktiv. GitHub-Tokens bleiben bewusst außerhalb des Containers.</p></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Secret-Status</h2><p class="panel-copy">Inhalt bleibt in Secret-Dateien und wird nicht angezeigt.</p></div></div><div class="panel-body admin-list">${status.secrets.map((entry) => row(entry.name, entry.configured ? "Gesetzt" : "Fehlt")).join("")}${row("GitHub-Token", status.github.note)}</div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Verwaltungsbereiche</h2><p class="panel-copy">Diese Unterseiten gehören zur Administration.</p></div></div><div class="panel-body"><div class="button-row"><button class="button button-soft" data-action="open-admin-section" data-section="master">Stammdaten</button><button class="button button-soft" data-action="open-admin-section" data-section="invoices">Rechnungen</button><button class="button button-soft" data-action="open-admin-section" data-section="banking">Bankkonten</button></div></div></article>
-        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Docker-Konfiguration</h2><p class="panel-copy">Startwerte aus .env; Änderungen erfordern einen Neustart.</p></div></div><div class="panel-body admin-list">${status.config.map((entry) => row(entry.label, entry.value)).join("")}</div></article>
+        <article class="panel admin-wide"><div class="panel-header"><div><h2 class="panel-title">Alle Systemeinstellungen</h2><p class="panel-copy">Werte werden in config/settings.json gespeichert. System-, Datenbank-, Gmail- und Banking-Änderungen erfordern anschließend einen Container-Neustart.</p></div></div><div class="panel-body">${settingsPanels}<div class="button-row" style="margin-top:16px"><button class="button button-primary" data-action="save-admin-settings">Alle Einstellungen speichern</button></div></div></article>
         <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Datenbank</h2><p class="panel-copy">Aktiver PostgreSQL-Speicher.</p></div></div><div class="panel-body admin-list">${row("Engine", status.database.engine)}${row("Datenbank", status.database.database)}${row("Benutzer", status.database.username)}${row("Letzte Speicherung", status.database.updatedAt ? bankingDate(status.database.updatedAt) : "–")}<div class="button-row" style="margin-top:14px"><button class="button button-soft" data-action="test-admin-service" data-service="database">PostgreSQL testen</button></div>${testResult("database")}</div></article>
-        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Verbindungstests</h2><p class="panel-copy">Prüft die erreichbaren Dienste ohne Daten zu verändern.</p></div></div><div class="panel-body"><div class="button-row"><button class="button button-soft" data-action="test-admin-service" data-service="ollama">Ollama testen</button><button class="button button-soft" data-action="test-admin-service" data-service="banking">Banking testen</button></div>${testResult("ollama")}${testResult("banking")}</div></article>
+        <article class="panel"><div class="panel-header"><div><h2 class="panel-title">Verbindungstests</h2><p class="panel-copy">Prüft die erreichbaren Dienste ohne Daten zu verändern.</p></div></div><div class="panel-body"><div class="button-row"><button class="button button-soft" data-action="test-admin-service" data-service="openai">ChatGPT testen</button><button class="button button-soft" data-action="test-admin-service" data-service="ollama">Ollama testen</button><button class="button button-soft" data-action="test-admin-service" data-service="gmail">Gmail testen</button><button class="button button-soft" data-action="test-admin-service" data-service="banking">Banking testen</button></div>${testResult("openai")}${testResult("ollama")}${testResult("gmail")}${testResult("banking")}</div></article>
       </section>`;
   }
 
@@ -1820,10 +2092,11 @@
       date: draft.date,
       name: merchant ? `Einkauf bei ${merchant}` : "Einkauf (Quittung)",
       category: "Einkauf",
-      amount,
       actual: amount,
       status: "Bezahlt",
       note: merchant ? `Händler: ${merchant}` : "",
+      entrySource: "receipt",
+      aiProtected: true,
     });
     if (!data.categories.includes("Einkauf")) data.categories.push("Einkauf");
     data.settings.planYear = year;
@@ -1895,8 +2168,8 @@
     item[target.dataset.field] = target.dataset.type === "number"
       ? num(target.value)
       : target.dataset.type === "boolean" ? target.checked : target.value;
-    if (target.dataset.field === "status" && isCompletedStatus(target.value) && item.actual == null) {
-      item.actual = num(item.amount) ?? 0;
+    if (collection === "manualExpenses" && target.dataset.field === "category") {
+      learnN26CategoryRule(item);
     }
     if (collection === "manualIncome" && target.dataset.field === "status") {
       if (target.value === "Erhalten") {
@@ -1940,7 +2213,6 @@
         const stored = month.manualIncome.find((entry) => entry.id === item.id);
         if (stored) {
           stored[field] = value === "plan" ? item.plan : value;
-          if (field === "status" && isCompletedStatus(value) && stored.actual == null) stored.actual = item.plan;
           if (field === "status" && value === "Erhalten") {
             stored.paymentDate ||= defaultReceiptDate();
             stored.date ||= stored.paymentDate;
@@ -1952,7 +2224,6 @@
         const stored = month.manualExpenses.find((entry) => entry.id === item.id);
         if (stored) {
           stored[field] = value === "plan" ? item.plan : value;
-          if (field === "status" && isCompletedStatus(value) && stored.actual == null) stored.actual = item.plan;
         }
       } else if (section) {
         month.actuals[section][item.id] ||= {};
@@ -1980,7 +2251,7 @@
       accounts: { id: makeId("account"), name: "Neues Konto", iban: "", usage: "" },
       recurringIncome: { id: makeId("income"), type: "Regelmäßig", name: "Neue Einnahme", account: "Privatkonto", frequency: "monthly", availabilityOffset: 1, amount: 0, amountSchedule: [], bankMatch: "", note: "" },
       fixedCosts: { id: makeId("fixed"), category: "Sonstiges", name: "Neuer Posten", account: "Haushaltskonto", frequency: "monthly", firstDue: "", due: "", amount: 0, monthlyReserve: null, bankMatch: "", note: "" },
-      loans: { id: makeId("loan"), name: "Neuer Kredit", account: "Kreditkonto", due: "", amount: 0, balance: 0, bankMatch: "", note: "" },
+      loans: { id: makeId("loan"), name: "Neuer Kredit", account: "Kreditkonto", due: "", amount: 0, balance: 0, mandateReference: "", bankMatch: "", note: "" },
     };
     if (defaults[collection]) data[collection].push(defaults[collection]);
   }
@@ -2106,7 +2377,15 @@
       return;
     }
     const action = button.dataset.action;
-    if (action === "open-admin-section") {
+    if (action === "download-banking-transactions-excel") {
+      downloadFilteredBankingTransactionsExcel();
+    } else if (action === "reset-banking-transaction-filters") {
+      ui.bankingTransactionSearch = "";
+      ui.bankingTransactionDirection = "all";
+      ui.bankingTransactionDateFrom = "";
+      ui.bankingTransactionDateTo = "";
+      renderShell();
+    } else if (action === "open-admin-section") {
       ui.view = button.dataset.section;
       clearSelections();
       renderShell();
@@ -2121,7 +2400,24 @@
       const response = await fetch("/api/admin/secrets", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const result = await response.json();
       if (!response.ok) showToast(result.error || "Zugangsdaten konnten nicht gespeichert werden.");
-      else { root.querySelectorAll("[data-admin-secret]").forEach((field) => { field.value = ""; }); await loadAdminStatus(); renderShell(); showToast("Zugangsdaten gespeichert. Bitte Dashboard jetzt neu starten."); }
+      else { root.querySelectorAll("[data-admin-secret]").forEach((field) => { field.value = ""; }); await loadAdminStatus(); renderShell(); showToast(result.restartRequired ? "Zugangsdaten gespeichert. Bitte Container neu starten." : "Zugangsdaten gespeichert und sofort aktiviert."); }
+    } else if (action === "save-admin-settings") {
+      const payload = {};
+      root.querySelectorAll("[data-admin-setting]").forEach((field) => { payload[field.dataset.adminSetting] = field.type === "checkbox" ? field.checked : field.value; });
+      const response = await fetch("/api/admin/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+      const result = await response.json();
+      if (!response.ok) showToast(result.error || "Einstellungen konnten nicht gespeichert werden.");
+      else { await loadAdminStatus(); renderShell(); showToast("Einstellungen gespeichert. Bitte Container neu starten."); }
+    } else if (action === "run-admin-automation") {
+      try {
+        showToast("KI-Automatik wird ausgeführt …");
+        const response = await fetch("/api/admin/automation/run", { method: "POST" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "KI-Automatik fehlgeschlagen.");
+        await Promise.all([loadData().then((next) => { data = next; }), loadAdminStatus()]);
+        renderShell();
+        showToast(`${Number(result.cleanup || 0)} Duplikate verschoben, ${Number(result.classification?.updated || 0)} KI-Änderungen.`);
+      } catch (error) { showToast(error.message || "KI-Automatik fehlgeschlagen."); }
     } else if (action === "test-admin-service") {
       const service = button.dataset.service;
       button.disabled = true;
@@ -2138,9 +2434,16 @@
       renderShell();
     } else if (action === "save-admin-runtime") {
       const baseUrl = root.querySelector('[data-admin-field="ollamaBaseUrl"]')?.value.trim() || "";
-      const model = root.querySelector('[data-admin-field="ollamaModel"]')?.value.trim() || "";
-      const enabled = Boolean(root.querySelector('[data-admin-field="ollamaEnabled"]')?.checked);
-      const response = await fetch("/api/admin/runtime-config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ollamaBaseUrl: baseUrl, ollamaModel: model, ollamaEnabled: enabled }) });
+      const payload = {
+        aiProvider: root.querySelector('[data-admin-field="aiProvider"]')?.value || "auto",
+        openaiBaseUrl: "https://api.openai.com/v1",
+        openaiModel: root.querySelector('[data-admin-field="openaiModel"]')?.value.trim() || "",
+        openaiEnabled: Boolean(root.querySelector('[data-admin-field="openaiEnabled"]')?.checked),
+        ollamaBaseUrl: baseUrl,
+        ollamaModel: root.querySelector('[data-admin-field="ollamaModel"]')?.value.trim() || "",
+        ollamaEnabled: Boolean(root.querySelector('[data-admin-field="ollamaEnabled"]')?.checked),
+      };
+      const response = await fetch("/api/admin/runtime-config", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const result = await response.json();
       if (!response.ok) showToast(result.error || "KI-Konfiguration konnte nicht gespeichert werden.");
       else { await loadAdminStatus(); renderShell(); showToast("KI-Konfiguration gespeichert."); }
@@ -2148,25 +2451,27 @@
       toggleCollapsiblePanel(button.closest(".panel"));
     } else if (action === "analyze-month-ai") {
       const period = monthKey(ui.month);
-      ui.ollamaAnalysis = { period, loading: true, analysis: "", model: "gemma4:e4b" };
+      ui.ollamaAnalysisEditing = false;
+      ui.closedAiAnalysisPeriod = "";
+      ui.ollamaAnalysis = { period, loading: true, summary: "", findings: [], nextSteps: [], model: "KI" };
       renderShell();
-      showToast("Lokale KI startet die Analyse …");
+      showToast("KI startet die Analyse …");
       try {
-        const response = await fetch("/api/ollama/analyze", {
+        const response = await fetch("/api/ai/analyze", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(ollamaAnalysisPayload(ui.month)),
         });
         if (!response.ok) {
           const result = await response.json().catch(() => ({}));
-          throw new Error(result.error || "Lokale KI-Analyse fehlgeschlagen.");
+          throw new Error(result.error || "KI-Analyse fehlgeschlagen.");
         }
         const reader = response.body?.getReader();
-        if (!reader) throw new Error("Die lokale KI hat keine Antwort übertragen.");
+        if (!reader) throw new Error("Die KI hat keine Antwort übertragen.");
         const decoder = new TextDecoder();
         let pending = "";
-        let analysis = "";
-        let model = "gemma4:e4b";
+        let analysis = { summary: "", findings: [], nextSteps: [] };
+        let model = "KI";
         let lastRender = 0;
         while (true) {
           const { value, done } = await reader.read();
@@ -2178,24 +2483,71 @@
             if (!line.trim()) continue;
             const event = JSON.parse(line);
             if (event.error) throw new Error(event.error);
-            if (event.delta) analysis += event.delta;
+            if (event.structured) analysis = normalizeAiAnalysis(event.structured);
+            else if (event.delta) analysis.summary += event.delta;
             if (event.model) model = event.model;
           }
           if (Date.now() - lastRender > 250) {
-            ui.ollamaAnalysis = { period, loading: false, analysis, model };
+            ui.ollamaAnalysis = { period, loading: false, ...analysis, model };
             renderShell();
             lastRender = Date.now();
           }
         }
-        ui.ollamaAnalysis = { period, loading: false, analysis, model };
-        showToast("Lokale KI-Analyse ist fertig.");
+        ui.ollamaAnalysis = { period, loading: false, ...analysis, model };
+        data.aiAnalyses[period] = { period, ...analysis, model, updatedAt: new Date().toISOString() };
+        queueSave();
+        showToast("KI-Analyse ist fertig.");
       } catch (error) {
-        ui.ollamaAnalysis = { period, loading: false, error: error.message || "Lokale KI-Analyse fehlgeschlagen.", model: "Ollama" };
+        ui.ollamaAnalysis = { period, loading: false, error: error.message || "KI-Analyse fehlgeschlagen.", model: "KI" };
         showToast(ui.ollamaAnalysis.error);
       }
       renderShell();
+    } else if (action === "edit-ollama-analysis") {
+      ui.ollamaAnalysisEditing = true;
+      renderShell();
+    } else if (action === "cancel-edit-ollama-analysis") {
+      ui.ollamaAnalysisEditing = false;
+      renderShell();
+    } else if (action === "save-ollama-analysis") {
+      const period = monthKey(ui.month);
+      const summary = String(root.querySelector("[data-ai-summary]")?.value || "").trim();
+      if (!summary) {
+        showToast("Das Kurzfazit darf nicht leer sein.");
+      } else {
+        const current = ui.ollamaAnalysis?.period === period ? ui.ollamaAnalysis : data.aiAnalyses?.[period] || {};
+        const findings = [...root.querySelectorAll("[data-ai-finding-index]")].map((card, index) => ({
+          id: normalizeAiAnalysis(current).findings[index]?.id || makeId("finding"),
+          title: String(card.querySelector('[data-ai-finding-field="title"]')?.value || "Auffälligkeit").trim(),
+          reference: String(card.querySelector('[data-ai-finding-field="reference"]')?.value || "").trim(),
+          detail: String(card.querySelector('[data-ai-finding-field="detail"]')?.value || "").trim(),
+          status: card.querySelector('[data-ai-finding-field="status"]')?.value || "open",
+        })).filter((finding) => finding.title || finding.detail);
+        const nextSteps = String(root.querySelector("[data-ai-next-steps]")?.value || "").split(/\r?\n/).map((step) => step.trim()).filter(Boolean);
+        data.aiAnalyses[period] = { period, summary, findings, nextSteps, model: current.model || "KI", updatedAt: new Date().toISOString(), edited: true };
+        ui.ollamaAnalysis = { ...data.aiAnalyses[period], loading: false };
+        ui.ollamaAnalysisEditing = false;
+        queueSave();
+        renderShell();
+        showToast("Analyse gespeichert.");
+      }
+    } else if (action === "add-ai-finding") {
+      const period = monthKey(ui.month);
+      const current = normalizeAiAnalysis(ui.ollamaAnalysis?.period === period ? ui.ollamaAnalysis : data.aiAnalyses?.[period] || {});
+      current.findings.push({ id: makeId("finding"), title: "Neue Auffälligkeit", detail: "", reference: "", status: "open" });
+      ui.ollamaAnalysis = { ...current, period, loading: false };
+      ui.ollamaAnalysisEditing = true;
+      renderShell();
+    } else if (action === "delete-ai-finding") {
+      const period = monthKey(ui.month);
+      const current = normalizeAiAnalysis(ui.ollamaAnalysis?.period === period ? ui.ollamaAnalysis : data.aiAnalyses?.[period] || {});
+      current.findings.splice(Number(button.dataset.index), 1);
+      ui.ollamaAnalysis = { ...current, period, loading: false };
+      ui.ollamaAnalysisEditing = true;
+      renderShell();
     } else if (action === "close-ollama-analysis") {
+      ui.closedAiAnalysisPeriod = monthKey(ui.month);
       ui.ollamaAnalysis = null;
+      ui.ollamaAnalysisEditing = false;
       renderShell();
     } else if (action === "scan-receipt") {
       root.querySelector("[data-receipt-input]")?.click();
@@ -2243,68 +2595,15 @@
         await loadN26Budget();
         data = ensureDataShape(await loadData());
         const matched = Number(result.reconciliation?.matched || 0);
+        const aiFixed = Number(result.reconciliation?.classification?.fixedMatched || 0);
+        const categorized = Number(result.reconciliation?.classification?.categorized || 0);
+        const automationNote = `${aiFixed ? ` ${aiFixed} weitere Fixkosten durch die lokale KI erkannt.` : ""}${categorized ? ` ${categorized} Ausgaben kategorisiert.` : ""}`;
         const cached = (result.results || []).some((item) => item.cached);
         showToast(cached
-          ? `Abrufsperre aktiv – gespeicherte Umsätze wurden weiterverwendet.${matched ? ` ${matched} Einträge automatisch abgeglichen.` : ""}`
-          : `${result.inserted || 0} neue Umsätze gespeichert.${matched ? ` ${matched} Einnahmen/Fixkosten/Kreditraten automatisch abgeglichen.` : ""}`);
+          ? `Abrufsperre aktiv – gespeicherte Umsätze wurden weiterverwendet.${matched ? ` ${matched} Einträge automatisch abgeglichen.` : ""}${automationNote}`
+          : `${result.inserted || 0} neue Umsätze gespeichert.${matched ? ` ${matched} Einnahmen/Fixkosten/Kreditraten automatisch abgeglichen.` : ""}${automationNote}`);
       } catch (error) { showToast(error.message || "Bankkonten konnten nicht aktualisiert werden."); }
       renderShell();
-    } else if (action === "show-unassigned-n26") {
-      await loadBanking();
-      const adopted = await adoptKnownN26Transactions();
-      ui.unassignedN26Transactions = unassignedN26TransactionsForMonth();
-      renderShell();
-      if (adopted) showToast(`${adopted} bekannte N26-Buchungen wurden automatisch übernommen.`);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    } else if (action === "close-unassigned-n26") {
-      ui.unassignedN26Transactions = null;
-      renderShell();
-    } else if (action === "assign-unassigned-n26") {
-      const transaction = (ui.unassignedN26Transactions || []).find((item) => String(item.external_id || "") === button.dataset.transactionId);
-      const row = button.closest("[data-unassigned-n26-row]");
-      if (!transaction || !row) return;
-      const name = row.querySelector('[data-unassigned-n26-field="name"]')?.value.trim();
-      const category = row.querySelector('[data-unassigned-n26-field="category"]')?.value || "Sonstiges";
-      const snapshot = structuredClone(data);
-      if (!assignUnassignedN26Transaction(transaction, { name, category })) {
-        showToast("Diese Buchung ist bereits übernommen.");
-        return;
-      }
-      button.disabled = true;
-      try {
-        await saveN26Assignments();
-        ui.unassignedN26Transactions = unassignedN26TransactionsForMonth();
-        renderShell();
-        showToast("N26-Buchung wurde dauerhaft als bezahlte Ausgabe übernommen.");
-      } catch (error) {
-        data = snapshot;
-        renderShell();
-        showToast(error.message || "Die Buchung wurde nicht gespeichert.");
-      }
-    } else if (action === "assign-all-unassigned-n26") {
-      const snapshot = structuredClone(data);
-      let assigned = 0;
-      for (const transaction of [...(ui.unassignedN26Transactions || [])]) {
-        const row = root.querySelector(`[data-unassigned-n26-row="${CSS.escape(String(transaction.external_id || ""))}"]`);
-        const name = row?.querySelector('[data-unassigned-n26-field="name"]')?.value.trim();
-        const category = row?.querySelector('[data-unassigned-n26-field="category"]')?.value || n26CategoryFor(transaction);
-        if (assignUnassignedN26Transaction(transaction, { name, category })) assigned += 1;
-      }
-      if (!assigned) {
-        showToast("Diese Buchungen sind bereits übernommen.");
-        return;
-      }
-      button.disabled = true;
-      try {
-        await saveN26Assignments();
-        ui.unassignedN26Transactions = unassignedN26TransactionsForMonth();
-        renderShell();
-        showToast(`${assigned} N26-Buchungen wurden dauerhaft übernommen.`);
-      } catch (error) {
-        data = snapshot;
-        renderShell();
-        showToast(error.message || "Die Buchungen wurden nicht gespeichert.");
-      }
     } else if (action === "sync-n26-fixed") {
       button.disabled = true;
       showToast(`N26-Umsätze für ${MONTHS[ui.month]} werden abgeglichen …`);
@@ -2316,37 +2615,15 @@
         data = ensureDataShape(await loadData());
         const currentKey = monthKey(ui.month);
         const matched = (result.reconciliation?.matches || []).filter((match) => match.month === currentKey).length;
-        showToast(matched
-          ? `${matched} Einnahmen/Fixkosten/Kreditraten für ${MONTHS[ui.month]} wurden automatisch abgeglichen.`
+        const aiFixed = Number(result.reconciliation?.classification?.fixedMatched || 0);
+        const categorized = Number(result.reconciliation?.classification?.categorized || 0);
+        showToast(matched || aiFixed || categorized
+          ? `${matched + aiFixed} Einnahmen/Fixkosten/Kreditraten für ${MONTHS[ui.month]} wurden automatisch abgeglichen.${categorized ? ` ${categorized} weitere Ausgaben kategorisiert.` : ""}`
           : `N26-Abgleich für ${MONTHS[ui.month]} abgeschlossen – keine neue eindeutige Zuordnung.`);
       } catch (error) {
         showToast(error.message || "N26-Abgleich konnte nicht ausgeführt werden.");
       }
       renderShell();
-    } else if (action === "import-n26-expenses") {
-      const year = Number(data.settings.planYear);
-      const month = ui.month + 1;
-      const label = `${MONTHS[ui.month]} ${year}`;
-      if (!window.confirm(`Alle bisherigen Einträge in „Weitere Ausgaben“ für ${label} wirklich löschen und durch gebuchte N26-Abgänge ersetzen? Bereits als Fixkosten verwendete Umsätze und interne Umbuchungen zwischen eigenen N26-Konten werden nicht übernommen.`)) return;
-      button.disabled = true;
-      showToast(`N26 wird aktualisiert und „Weitere Ausgaben“ für ${label} werden ersetzt …`);
-      try {
-        const response = await fetch("/api/banking/import-n26-expenses", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ year, month, confirmReplace: true }),
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "N26-Ausgaben konnten nicht übernommen werden.");
-        await loadN26Budget();
-        data = ensureDataShape(await loadData());
-        selection("month-other").clear();
-        renderShell();
-        showToast(`${result.removed} alte Einträge gelöscht, ${result.imported} N26-Ausgaben übernommen; ${result.excludedFixedCosts} Fixkosten, ${result.excludedLoanPayments || 0} Kreditraten und ${result.excludedInternalTransfers || 0} interne Umbuchungen ausgeschlossen.${result.cachedBankData ? " Gespeicherte N26-Daten verwendet, weil der Bankabruf momentan begrenzt ist." : ""}`);
-      } catch (error) {
-        showToast(error.message || "N26-Ausgaben konnten nicht übernommen werden.");
-        renderShell();
-      }
     } else if (action === "save-bank-account-name") {
       const card = button.closest("[data-bank-account-card]");
       const customName = card?.querySelector("[data-bank-account-name]")?.value.trim() || "";
@@ -2442,23 +2719,20 @@
     } else if (action === "open-month") {
       clearSelections("month-");
       ui.month = Number(button.dataset.month);
-      ui.unassignedN26Transactions = null;
       ui.view = "month";
       renderShell();
       ui.n26Budget = null;
       await Promise.all([loadN26Budget(), loadBanking()]);
-      const adopted = await adoptKnownN26Transactions();
       renderShell();
-      if (adopted) showToast(`${adopted} bekannte N26-Buchungen wurden automatisch übernommen.`);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } else if (action === "add-manual-income") {
-      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-income"), type: "Einmalig", name: "Neue Einnahme", account: "Privatkonto", date: defaultReceiptDate(), paymentDate: "", amount: 0, actual: null, status: "Offen", includeInPlan: false });
+      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-income"), type: "Einmalig", name: "Neue Einnahme", account: "Privatkonto", date: defaultReceiptDate(), paymentDate: "", actual: null, status: "Offen" });
       queueSave(); renderShell();
     } else if (action === "add-cash-income") {
-      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-cash"), type: "Bargeld", name: "Bargeld", account: "Bargeld", date: defaultReceiptDate(), paymentDate: "", amount: 0, actual: null, status: "Offen", includeInPlan: false });
+      ensureMonth(ui.month).manualIncome.push({ id: makeId("month-cash"), type: "Bargeld", name: "Bargeld", account: "Bargeld", date: defaultReceiptDate(), paymentDate: "", actual: null, status: "Offen" });
       queueSave(); renderShell();
     } else if (action === "add-manual-expense") {
-      ensureMonth(ui.month).manualExpenses.push({ id: makeId("month-expense"), date: defaultReceiptDate(), name: "Neue Ausgabe", category: "Sonstiges", amount: 0, actual: null, status: "Offen" });
+      ensureMonth(ui.month).manualExpenses.push({ id: makeId("month-expense"), date: defaultReceiptDate(), name: "Neue Ausgabe", category: "Sonstiges", actual: null, status: "Offen", entrySource: "manual", aiProtected: true });
       queueSave(); renderShell(); scrollOtherExpensesToStart();
     } else if (action === "add-category") {
       addCategory(); queueSave(); renderShell();
@@ -2551,15 +2825,19 @@
       ui.bankingSelectedProvider = target.value;
       return;
     }
-    if (target.matches("[data-banking-transaction-year]")) {
-      ui.bankingTransactionYear = target.value;
-      ui.bankingTransactionMonth = "";
-      renderShell();
+    if (target.matches("[data-banking-transaction-direction]")) {
+      ui.bankingTransactionDirection = target.value;
+      refreshBankingTransactionResults();
       return;
     }
-    if (target.matches("[data-banking-transaction-month]")) {
-      ui.bankingTransactionMonth = target.value;
-      renderShell();
+    if (target.matches("[data-banking-transaction-date-from]")) {
+      ui.bankingTransactionDateFrom = target.value;
+      refreshBankingTransactionResults();
+      return;
+    }
+    if (target.matches("[data-banking-transaction-date-to]")) {
+      ui.bankingTransactionDateTo = target.value;
+      refreshBankingTransactionResults();
       return;
     }
     if (target.matches("[data-receipt-input]")) {
@@ -2656,6 +2934,11 @@
 
   root.addEventListener("input", (event) => {
     const target = event.target;
+    if (target.matches("[data-banking-transaction-search]")) {
+      ui.bankingTransactionSearch = target.value;
+      refreshBankingTransactionResults();
+      return;
+    }
     if (target.matches("[data-receipt-field]")) {
       if (ui.receiptDraft) ui.receiptDraft[target.dataset.receiptField] = target.value;
       return;
@@ -2743,6 +3026,7 @@
   loadData()
     .then((loaded) => {
       data = loaded;
+      syncedData = dataClone(loaded);
       const migrated = takeLegacyMigrationCount();
       const categoriesMigrated = pendingCategoryMigration;
       pendingCategoryMigration = false;
@@ -2758,6 +3042,8 @@
       pendingIncomeBankMatchMigration = false;
       const carryoverBaselineMigrated = pendingCarryoverBaselineMigration;
       pendingCarryoverBaselineMigration = false;
+      const manualFieldsCleaned = pendingManualFieldCleanup;
+      pendingManualFieldCleanup = false;
       const currentYear = today.getFullYear();
       const currentMonthStorageKey = `${currentYear}-${pad(today.getMonth() + 1)}`;
       const needsCurrentPeriodSave = Number(data.settings.planYear) !== currentYear || !data.months[currentMonthStorageKey];
@@ -2781,10 +3067,8 @@
       loadN26Budget().then(() => {
         if (ui.view === "month") renderShell();
       });
-      loadBanking().then(async () => {
-        const adopted = await adoptKnownN26Transactions();
+      loadBanking().then(() => {
         if (ui.view === "month") renderShell();
-        if (adopted) showToast(`${adopted} bekannte N26-Buchungen wurden automatisch übernommen.`);
       }).catch((error) => {
         if (error?.message) showToast(error.message);
       });
@@ -2795,7 +3079,7 @@
           history.replaceState({}, "", "/dashboard/");
         });
       }
-      if (migrated || categoriesMigrated || incomeTimingMigrated || budgetAccountsRemoved || fixedSchedulesMigrated || loanBankMatchesMigrated || incomeBankMatchesMigrated || carryoverBaselineMigrated || needsCurrentPeriodSave) {
+      if (migrated || categoriesMigrated || incomeTimingMigrated || budgetAccountsRemoved || fixedSchedulesMigrated || loanBankMatchesMigrated || incomeBankMatchesMigrated || carryoverBaselineMigrated || manualFieldsCleaned || needsCurrentPeriodSave) {
         queueSave();
         if (carryoverBaselineMigrated) showToast("Startübertrag für August 2026 wurde auf −249,50 € gesetzt.");
         else if (incomeBankMatchesMigrated) showToast("Regelmäßige Einnahmen wurden um ein separates N26-Buchungstextfeld erweitert.");
@@ -2803,6 +3087,10 @@
         else if (fixedSchedulesMigrated) showToast("Fixkostenintervalle wurden ergänzt. Bitte Fälligkeitsmonate der jährlichen Posten prüfen.");
         else if (migrated) showToast(`${migrated} vorhandene Einmalposten wurden in die Monatsansichten übernommen.`);
       }
+      window.setInterval(() => { void refreshDataFromServer(); }, 15_000);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") void refreshDataFromServer();
+      });
     })
     .catch((error) => {
       root.innerHTML = `<div class="boot-screen"><div class="boot-mark">!</div><strong>Dashboard konnte nicht geladen werden.</strong><p>${escapeHtml(error.message)}</p></div>`;
