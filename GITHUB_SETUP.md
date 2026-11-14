@@ -43,9 +43,9 @@ Verbindung testen:
 ssh -T git@github.com
 ```
 
-## Automatischer Release
+## Release
 
-Der Push des Tags `v1.0.0` startet `.github/workflows/release.yml`. Der Workflow
-führt die Tests aus, baut das Docker-Image und erstellt das GitHub Release mit
-`Haushaltsplan_Dashboard_Unraid.zip`.
+Es gibt keinen automatischen Release mehr. Ein Tag startet keinen Workflow;
+Kandidat und signierter Release werden manuell mit Freigaben gestartet. Ablauf:
+[docs/RELEASE.md](docs/RELEASE.md).
 

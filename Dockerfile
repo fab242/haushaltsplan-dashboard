@@ -2,6 +2,7 @@ FROM node:24-bookworm-slim
 
 LABEL net.unraid.docker.webui="http://[IP]:[PORT:7777]/" \
       net.unraid.docker.icon="http://[IP]:[PORT:7777]/dashboard/unraid-icon.png"
+LABEL org.opencontainers.image.source="https://github.com/fab242/haushaltsplan-dashboard"
 
 WORKDIR /app
 
