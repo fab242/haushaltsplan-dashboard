@@ -12,6 +12,8 @@ services:
     user: "99:100"
     ports:
       - "7777:7777"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       PORT: "7777"
       HOST: "0.0.0.0"
@@ -22,8 +24,9 @@ services:
       DASHBOARD_PASSWORD_FILE: "/run/haushaltsplan-secrets/dashboard_password"
       GMAIL_APP_PASSWORD_FILE: "/run/haushaltsplan-secrets/gmail_app_password"
       ENABLE_BANKING_APPLICATION_ID_FILE: "/run/haushaltsplan-secrets/enable_banking_application_id"
+      OPENAI_API_KEY_FILE: "/run/haushaltsplan-secrets/openai_api_key"
       ENABLE_BANKING_PRIVATE_KEY_FILE: "/app/data/enable-banking-private.pem"
     volumes:
       - ./data:/app/data
-      - ./config:/app/config:ro
+      - ./config:/app/config
       - ./secrets:/run/haushaltsplan-secrets

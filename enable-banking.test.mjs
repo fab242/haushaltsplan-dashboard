@@ -120,6 +120,8 @@ test("Umsätze werden stabil normalisiert und ohne Kontodaten im Klartext gehash
     transaction_amount: { amount: "-42.50", currency: "EUR" },
     creditor: { name: "Musterladen" },
     remittance_information: ["Kartenzahlung"],
+    reference_number: "MANDATE-123",
+    reference_number_schema: "SDDM",
     status: "BOOK",
   };
   const first = normalizeEnableBankingTransaction("account-1", raw);
@@ -128,6 +130,7 @@ test("Umsätze werden stabil normalisiert und ohne Kontodaten im Klartext gehash
   assert.equal(first.amount, -42.5);
   assert.equal(first.counterparty, "Musterladen");
   assert.equal(first.remittance, "Kartenzahlung");
+  assert.equal(first.mandateReference, "MANDATE-123");
   assert.equal(first.bookingDate, "2026-08-20");
 });
 
