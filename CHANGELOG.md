@@ -5,6 +5,12 @@ Das Projekt verwendet [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.4.22] - 2026-11-15
+
+### Geändert
+
+- Wartungsrelease ohne Funktions-, Schema- oder Abhängigkeitsänderung. Er dient dem Live-Test des Unraid-Ausführers für Compose-Dienste (Installation, Rückweg, erneute Installation) mit einem zweiten signierten Release. Das Datenbankschema bleibt unverändert, damit der Rückweg automatisch möglich ist.
+
 ## [1.4.21] - 2026-11-14
 
 ### Geändert
