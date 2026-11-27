@@ -11,7 +11,7 @@
     "node": ">=24"
   },
   "dependencies": {
-    "imapflow": "2.11.0",
+    "imapflow": "2.12.2",
     "mailparser": "3.14.3",
     "pg": "8.23.0"
   }
